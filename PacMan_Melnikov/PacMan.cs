@@ -263,16 +263,24 @@ namespace PacMan_Melnikov
             _phase = 0;
         }
 
-        public bool AtCenter => Math.Abs(X - Math.Round(X)) < 0.05 && Math.Abs(Y - Math.Round(Y)) < 0.05;
+        public bool AtCenter => Math.Abs(X - Math.Round(X)) < 0.06
+                             && Math.Abs(Y - Math.Round(Y)) < 0.06;
 
         public void TryTurn(Maze maze)
         {
-            if (DesiredDir == Direction.None || !AtCenter) return;
-            int r = (int)Math.Round(Y), c = (int)Math.Round(X);
+            if (DesiredDir == Direction.None) return;
+
+            int r = (int)Math.Round(Y);
+            int c = (int)Math.Round(X);
             var (dr, dc) = DirVec(DesiredDir);
-            if (maze.IsWalkable(r + dr, c + dc, false))
+
+            if (!maze.IsWalkable(r + dr, c + dc, false)) return;
+
+            // Если рядом с центром клетки — поворачиваем
+            if (Math.Abs(X - c) < 0.25 && Math.Abs(Y - r) < 0.25)
             {
-                X = c; Y = r;
+                X = c;
+                Y = r;
                 CurrentDir = DesiredDir;
                 DesiredDir = Direction.None;
             }
@@ -281,37 +289,30 @@ namespace PacMan_Melnikov
         public void Move(Maze maze, double speed, double dt)
         {
             double dist = speed * dt;
-            var (dr, dc) = DirVec(CurrentDir);
+            var (drr, dcc) = PacMan.DirVec(CurrentDir);
+            int rr = (int)Math.Round(Y);
+            int cc = (int)Math.Round(X);
 
-
-            if (dr != 0)
+            // если впереди стена — прижимаемся к центру клетки и стоим
+            if (!maze.IsWalkable(rr + drr, cc + dcc, true))
             {
-                double cy = Math.Round(Y);
-                if ((dr > 0 && Y + dist >= cy) || (dr < 0 && Y - dist <= cy))
-                {
-                    double rem = dist - Math.Abs(cy - Y);
-                    Y = cy; X = Math.Round(X);
-                    if (maze.IsWalkable((int)Y + dr, (int)X + dc, false)) Y += dr * rem;
-                    return;
-                }
-            }
-            else if (dc != 0)
-            {
-                double cx = Math.Round(X);
-                if ((dc > 0 && X + dist >= cx) || (dc < 0 && X - dist <= cx))
-                {
-                    double rem = dist - Math.Abs(cx - X);
-                    X = cx; Y = Math.Round(Y);
-                    if (maze.IsWalkable((int)Y + dr, (int)X + dc, false)) X += dc * rem;
-                    return;
-                }
+                Y = rr;
+                X = cc;
+                return;
             }
 
-            int r = (int)Math.Round(Y), c = (int)Math.Round(X);
-            if (!maze.IsWalkable(r + dr, c + dc, false) && AtCenter) return;
+            // двигаемся
+            Y += drr * dist;
+            X += dcc * dist;
 
-            X += dc * dist;
-            Y += dr * dist;
+            // выравнивание перпендикулярной оси, чтобы не съезжать с коридора
+            if (drr != 0) X = cc;
+            if (dcc != 0) Y = rr;
+
+            // «щёлкаем» к целому при проходе центра клетки
+            if (Math.Abs(X - Math.Round(X)) < 0.02) X = Math.Round(X);
+            if (Math.Abs(Y - Math.Round(Y)) < 0.02) Y = Math.Round(Y);
+
         }
 
         public void Draw(Graphics g, float cell)
@@ -322,31 +323,38 @@ namespace PacMan_Melnikov
             float cy = (float)(Y * cell + cell / 2);
             float R = cell * 0.36f;
 
-            float baseAngle = CurrentDir switch
+            float baseAngle;
+            switch (CurrentDir)
             {
-                Direction.Right => 0,
-                Direction.Down => 90,
-                Direction.Left => 180,
-                Direction.Up => 270,
-                _ => 0
-            };
+                case Direction.Right: baseAngle = 0; break;
+                case Direction.Down: baseAngle = 90; break;
+                case Direction.Left: baseAngle = 180; break;
+                case Direction.Up: baseAngle = 270; break;
+                default: baseAngle = 0; break;
+            }
 
-            using var brush = new SolidBrush(Color.FromArgb(255, 220, 0));
-            using var pen = new Pen(Color.Black, 1);
-
-            var rect = new RectangleF(cx - R, cy - R, R * 2, R * 2);
-            g.FillPie(brush, rect.X, rect.Y, rect.Width, rect.Height, baseAngle + (float)mouth, 360f - (float)mouth * 2);
-            g.DrawPie(pen, rect.X, rect.Y, rect.Width, rect.Height, baseAngle + (float)mouth, 360f - (float)mouth * 2);
+            using (var brush = new SolidBrush(Color.FromArgb(255, 220, 0)))
+            using (var pen = new Pen(Color.Black, 1))
+            {
+                var rect = new RectangleF(cx - R, cy - R, R * 2, R * 2);
+                g.FillPie(brush, rect.X, rect.Y, rect.Width, rect.Height,
+                          baseAngle + (float)mouth, 360f - (float)mouth * 2);
+                g.DrawPie(pen, rect.X, rect.Y, rect.Width, rect.Height,
+                          baseAngle + (float)mouth, 360f - (float)mouth * 2);
+            }
         }
 
-        public static (int dr, int dc) DirVec(Direction d) => d switch
+        public static (int dr, int dc) DirVec(Direction d)
         {
-            Direction.Up => (-1, 0),
-            Direction.Down => (1, 0),
-            Direction.Left => (0, -1),
-            Direction.Right => (0, 1),
-            _ => (0, 0)
-        };
+            switch (d)
+            {
+                case Direction.Up: return (-1, 0);
+                case Direction.Down: return (1, 0);
+                case Direction.Left: return (0, -1);
+                case Direction.Right: return (0, 1);
+                default: return (0, 0);
+            }
+        }
     }
     /// <summary>
     /// Ghosts
@@ -607,23 +615,30 @@ namespace PacMan_Melnikov
             _pac.TryTurn(_maze);
             _pac.Move(_maze, _settings.PacSpeed, dt);
 
-            int pr = (int)Math.Round(_pac.Y), pc = (int)Math.Round(_pac.X);
-            if (_pac.AtCenter)
+            int pr = (int)Math.Round(_pac.Y);
+            int pc = (int)Math.Round(_pac.X);
+
+            if (Math.Abs(_pac.X - pc) < 0.25 && Math.Abs(_pac.Y - pr) < 0.25)
             {
-                if (_maze.Grid[pr, pc] == '.')
+                char ch = _maze.Grid[pr, pc];
+                if (ch == '.')
                 {
                     _maze.RemovePellet(pr, pc);
                     _score += 10;
                     ScoreChanged?.Invoke(_score);
                     Sound.Eat();
                 }
-                else if (_maze.Grid[pr, pc] == 'o')
+                else if (ch == 'o')
                 {
                     _maze.RemovePellet(pr, pc);
                     _score += 50;
                     ScoreChanged?.Invoke(_score);
                     Sound.Power();
-                    foreach (var g in _ghosts) { g.Frightened = true; g.FrightenedTimeLeft = 7.0; }
+                    foreach (var g in _ghosts)
+                    {
+                        g.Frightened = true;
+                        g.FrightenedTimeLeft = 7.0;
+                    }
                 }
             }
 
@@ -976,12 +991,12 @@ namespace PacMan_Melnikov
             GameSettings.Instance.MusicVolume = _volume.Value / 10.0;
             _engine.Sound.SetMusicVolume(_volume.Value / 10.0);
 
-            _overlay.Visible = false;      // скрываем меню
-            _engine.Start();               // запускаем игру
-            _canvas.Invalidate();          // перерисовать поле
+            _overlay.Visible = false;
+            _engine.Start();
+            _canvas.Invalidate();
 
-            this.ActiveControl = null;
-            this.Focus();
+            ActiveControl = null;
+            Focus();
         }
 
         private void OnGameOver(int score)
