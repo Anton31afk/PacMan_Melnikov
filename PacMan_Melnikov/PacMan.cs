@@ -535,6 +535,7 @@ namespace PacMan_Melnikov
     /// </summary>
     public sealed class GameEngine : IDisposable
     {
+        public bool EndlessMode { get; set; } = false;
         public const float Cell = 28f;
         public const int WorldW = 580;
         public const int WorldH = 640;
