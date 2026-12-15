@@ -149,6 +149,79 @@ namespace PacMan_Melnikov
             }
         };
     }
+    public static class MazeGenerator
+    {
+        public static string[] Generate(int rows = 21, int cols = 19, int seed = 0)
+        {
+            var rng = seed == 0 ? new Random() : new Random(seed);
+            var g = new char[rows, cols];
+
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                    g[r, c] = '#';
+
+            Carve(g, 1, 1, rows, cols, rng);
+
+            int midR = rows / 2;
+            int midC = cols / 2;
+            for (int r = midR - 1; r <= midR + 1; r++)
+                for (int c = midC - 1; c <= midC + 1; c++)
+                    g[r, c] = ' ';
+            g[midR, midC] = 'G';
+            g[midR, midC - 1] = 'G';
+            g[midR, midC + 1] = 'G';
+            g[midR - 1, midC] = '-';
+
+            int pacR = rows - 2;
+            int pacC = (cols / 2) | 1;
+            if (pacC >= cols - 1) pacC = cols - 2;
+            if (g[pacR, pacC] == '#') pacC = 1;
+            g[pacR, pacC] = 'P';
+
+            PlacePower(g, 1, 1);
+            PlacePower(g, 1, cols - 2);
+            PlacePower(g, rows - 2, 1);
+            PlacePower(g, rows - 2, cols - 2);
+
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                    if (g[r, c] == ' ') g[r, c] = '.';
+
+            var result = new string[rows];
+            for (int r = 0; r < rows; r++)
+            {
+                var chars = new char[cols];
+                for (int c = 0; c < cols; c++) chars[c] = g[r, c];
+                result[r] = new string(chars);
+            }
+            return result;
+        }
+
+        private static void PlacePower(char[,] g, int r, int c)
+        {
+            if (g[r, c] == '.') g[r, c] = 'o';
+        }
+
+        private static void Carve(char[,] g, int r, int c, int rows, int cols, Random rng)
+        {
+            g[r, c] = '.';
+            var dirs = new[] { (0, 2), (0, -2), (2, 0), (-2, 0) };
+            for (int i = dirs.Length - 1; i > 0; i--)
+            {
+                int j = rng.Next(i + 1);
+                (dirs[i], dirs[j]) = (dirs[j], dirs[i]);
+            }
+            foreach (var (dr, dc) in dirs)
+            {
+                int nr = r + dr, nc = c + dc;
+                if (nr > 0 && nr < rows - 1 && nc > 0 && nc < cols - 1 && g[nr, nc] == '#')
+                {
+                    g[r + dr / 2, c + dc / 2] = '.';
+                    Carve(g, nr, nc, rows, cols, rng);
+                }
+            }
+        }
+    }
     /// <summary>
     /// Maze
     /// </summary>
@@ -582,7 +655,13 @@ namespace PacMan_Melnikov
             _ghosts.Clear();
             _powerPulse = 0;
 
-            _maze = new Maze(Levels.All[idx % Levels.All.Length]);
+            string[] rows;
+            if (idx < Levels.All.Length)
+                rows = Levels.All[idx];
+            else
+                rows = MazeGenerator.Generate(21, 19);
+
+            _maze = new Maze(rows);
 
             _pac = new PacMan();
             _pac.Reset(_maze.PacStart.c, _maze.PacStart.r);
@@ -680,17 +759,16 @@ namespace PacMan_Melnikov
             if (_maze.RemainingDots == 0)
             {
                 _levelIndex++;
-                if (_levelIndex >= Levels.All.Length)
+                LevelChanged?.Invoke(_levelIndex + 1);
+                LoadLevel(_levelIndex);
+
+                if (!EndlessMode && _levelIndex >= Levels.All.Length)
                 {
                     _isRunning = false;
                     Sound.StopMusic();
                     Sound.Win();
                     GameWon?.Invoke(_score);
-                }
-                else
-                {
-                    LevelChanged?.Invoke(_levelIndex + 1);
-                    LoadLevel(_levelIndex);
+                    return;
                 }
             }
 
@@ -899,7 +977,42 @@ namespace PacMan_Melnikov
             y = AddSlider(stack, "Скорость призраков", 2, 9, 5, 0, y, out _ghostSpeed);
             y = AddSlider(stack, "Громкость музыки", 0, 10, 5, 0, y, out _volume);
             y += 10;
+            stack.Controls.Add(new Label
+            {
+                Text = "Режим:",
+                ForeColor = Color.FromArgb(220, 220, 220),
+                Font = new Font("Segoe UI", 10),
+                AutoSize = true,
+                Location = new Point(0, y)
+            });
+            y += 24;
 
+            var campaignBtn = new Button
+            {
+                Text = "5 уровней",
+                Size = new Size(165, 36),
+                Location = new Point(0, y),
+                Font = new Font("Segoe UI", 10, FontStyle.Bold),
+                BackColor = Color.FromArgb(50, 50, 80),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat
+            };
+            campaignBtn.Click += (s, e) => { _engine.EndlessMode = false; StartGame(); };
+            stack.Controls.Add(campaignBtn);
+
+            var endlessBtn = new Button
+            {
+                Text = "Бесконечный",
+                Size = new Size(165, 36),
+                Location = new Point(175, y),
+                Font = new Font("Segoe UI", 10, FontStyle.Bold),
+                BackColor = Color.FromArgb(50, 50, 80),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat
+            };
+            endlessBtn.Click += (s, e) => { _engine.EndlessMode = true; StartGame(); };
+            stack.Controls.Add(endlessBtn);
+            y += 48;
             _startBtn = new Button
             {
                 Text = "НАЧАТЬ ИГРУ",
@@ -910,6 +1023,7 @@ namespace PacMan_Melnikov
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat
             };
+            _startBtn.Visible = false;
             _startBtn.Click += StartClick;
             stack.Controls.Add(_startBtn);
             y += 48;
@@ -985,7 +1099,8 @@ namespace PacMan_Melnikov
             return y + 40;
         }
 
-        private void StartClick(object sender, EventArgs e)
+        private void StartClick(object sender, EventArgs e) => StartGame();
+        private void StartGame()
         {
             GameSettings.Instance.PacSpeed = _pacSpeed.Value;
             GameSettings.Instance.GhostSpeed = _ghostSpeed.Value;
@@ -999,7 +1114,6 @@ namespace PacMan_Melnikov
             ActiveControl = null;
             Focus();
         }
-
         private void OnGameOver(int score)
         {
             _overlayTitle.Text = "ИГРА ОКОНЧЕНА";
