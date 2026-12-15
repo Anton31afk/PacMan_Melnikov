@@ -283,6 +283,7 @@ namespace PacMan_Melnikov
             double dist = speed * dt;
             var (dr, dc) = DirVec(CurrentDir);
 
+
             if (dr != 0)
             {
                 double cy = Math.Round(Y);
@@ -308,7 +309,9 @@ namespace PacMan_Melnikov
 
             int r = (int)Math.Round(Y), c = (int)Math.Round(X);
             if (!maze.IsWalkable(r + dr, c + dc, false) && AtCenter) return;
-            X += dc * dist; Y += dr * dist;
+
+            X += dc * dist;
+            Y += dr * dist;
         }
 
         public void Draw(Graphics g, float cell)
@@ -559,11 +562,10 @@ namespace PacMan_Melnikov
             LivesChanged?.Invoke(_lives);
             LevelChanged?.Invoke(_levelIndex + 1);
             LoadLevel(_levelIndex);
-            _isRunning = true;
+            _isRunning = true;               
             _lastTick = Environment.TickCount / 1000.0;
             Sound.StartMusic();
             GameStarted?.Invoke();
-            RepaintRequested?.Invoke();
         }
 
         private void LoadLevel(int idx)
@@ -594,7 +596,9 @@ namespace PacMan_Melnikov
 
         public void Tick()
         {
+
             if (!_isRunning) return;
+            if (_maze == null || _pac == null) return;
 
             double now = Environment.TickCount / 1000.0;
             double dt = _lastTick == 0 ? 0.016 : Math.Min(0.05, now - _lastTick);
@@ -750,7 +754,8 @@ namespace PacMan_Melnikov
 
         public GameForm()
         {
-            Text = "Pac-Man WinForms";
+
+            Text = "Pac-Man";
             BackColor = Color.Black;
             FormBorderStyle = FormBorderStyle.None;
             WindowState = FormWindowState.Maximized;
@@ -769,11 +774,12 @@ namespace PacMan_Melnikov
 
             _canvas.Paint += Canvas_Paint;
 
-            _timer = new System.Windows.Forms.Timer { Interval = 46 };
+            _timer = new System.Windows.Forms.Timer { Interval = 16 };
             _timer.Tick += (s, e) => _engine.Tick();
             _timer.Start();
 
             KeyDown += GameForm_KeyDown;
+
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -1001,6 +1007,7 @@ namespace PacMan_Melnikov
             g.ScaleTransform(s, s);
 
             _engine.Draw(g);
+            _bg.Render(e.Graphics);
         }
 
         private void GameForm_KeyDown(object sender, KeyEventArgs e)
