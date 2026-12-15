@@ -563,6 +563,7 @@ namespace PacMan_Melnikov
             _lastTick = Environment.TickCount / 1000.0;
             Sound.StartMusic();
             GameStarted?.Invoke();
+            RepaintRequested?.Invoke();
         }
 
         private void LoadLevel(int idx)
@@ -768,7 +769,7 @@ namespace PacMan_Melnikov
 
             _canvas.Paint += Canvas_Paint;
 
-            _timer = new System.Windows.Forms.Timer { Interval = 16 };
+            _timer = new System.Windows.Forms.Timer { Interval = 46 };
             _timer.Tick += (s, e) => _engine.Tick();
             _timer.Start();
 
