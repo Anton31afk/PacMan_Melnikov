@@ -865,11 +865,6 @@ namespace PacMan_Melnikov
             };
             stack.Controls.Add(_overlayHint);
 
-            y = 115;
-            y = AddSlider(stack, "Скорость Пакмана", 3, 10, 6, 0, y, out _pacSpeed);
-            y = AddSlider(stack, "Скорость призраков", 2, 9, 5, 0, y, out _ghostSpeed);
-            y = AddSlider(stack, "Громкость музыки", 0, 10, 5, 0, y, out _volume);
-            y += 10;
 
             _startBtn = new Button
             {
