@@ -739,7 +739,6 @@ namespace PacMan_Melnikov
         private const int CanvasW = 580;
         private const int CanvasH = 640;
         private const int HudW = 60;
-
         private Panel _canvas;
         private Label _scoreValue, _livesValue, _levelValue;
         private Panel _overlay;
@@ -751,7 +750,14 @@ namespace PacMan_Melnikov
         private GameEngine _engine;
         private readonly BufferedGraphicsContext _bgContext = BufferedGraphicsManager.Current;
         private BufferedGraphics _bg;
-
+        public class BufferedPanel : Panel
+        {
+            public BufferedPanel()
+            {
+                DoubleBuffered = true;
+                ResizeRedraw = true;
+            }
+        }
         public GameForm()
         {
 
@@ -792,13 +798,13 @@ namespace PacMan_Melnikov
 
         private void BuildUi()
         {
-            _canvas = new Panel
+            _canvas = new BufferedPanel
             {
                 Dock = DockStyle.Fill,
                 BackColor = Color.Black
             };
+            _canvas.Paint += Canvas_Paint;
             Controls.Add(_canvas);
-
             _bg = _bgContext.Allocate(_canvas.CreateGraphics(), _canvas.ClientRectangle);
 
             var hud = new Panel
@@ -891,7 +897,18 @@ namespace PacMan_Melnikov
             _startBtn.Click += StartClick;
             stack.Controls.Add(_startBtn);
             y += 48;
-
+            var exitBtn = new Button
+            {
+                Text = "ВЫХОД",
+                Size = new Size(340, 40),
+                Location = new Point(0, y + 48),
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                BackColor = Color.FromArgb(120, 20, 20),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat
+            };
+            exitBtn.Click += (s, e) => Close();
+            stack.Controls.Add(exitBtn);
             _restartBtn = new Button
             {
                 Text = "ЗАНОВО",
@@ -990,28 +1007,35 @@ namespace PacMan_Melnikov
         private void Canvas_Paint(object sender, PaintEventArgs e)
         {
             var g = e.Graphics;
+            g.ResetTransform();                 
             g.Clear(Color.Black);
-            if (_engine == null) return;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
 
-            float worldW = GameEngine.WorldW;
-            float worldH = GameEngine.WorldH;
+            if (_engine == null) return;
+            if (_canvas.ClientSize.Width <= 0 || _canvas.ClientSize.Height <= 0) return;
+
+            float worldW = GameEngine.WorldW;   // 580
+            float worldH = GameEngine.WorldH;   // 640
 
             float sx = _canvas.ClientSize.Width / worldW;
             float sy = _canvas.ClientSize.Height / worldH;
-            float s = Math.Min(sx, sy);
+            float s = Math.Min(sx, sy);        
 
             float ox = (_canvas.ClientSize.Width - worldW * s) / 2f;
             float oy = (_canvas.ClientSize.Height - worldH * s) / 2f;
 
+            
             g.TranslateTransform(ox, oy);
             g.ScaleTransform(s, s);
 
             _engine.Draw(g);
-            _bg.Render(e.Graphics);
+
+            g.ResetTransform();                 
         }
 
         private void GameForm_KeyDown(object sender, KeyEventArgs e)
         {
+
             if (_engine == null || !_engine.IsRunning) return;
 
             switch (e.KeyCode)
@@ -1020,7 +1044,12 @@ namespace PacMan_Melnikov
                 case Keys.Right: case Keys.D: _engine.SetDirection(Direction.Right); e.Handled = true; break;
                 case Keys.Up: case Keys.W: _engine.SetDirection(Direction.Up); e.Handled = true; break;
                 case Keys.Down: case Keys.S: _engine.SetDirection(Direction.Down); e.Handled = true; break;
+                case Keys.Escape:
+                    Close();
+                    e.Handled = true;
+                    break;
             }
+
         }
     }
 }
