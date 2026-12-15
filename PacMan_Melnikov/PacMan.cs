@@ -772,7 +772,7 @@ namespace PacMan_Melnikov
             _timer.Tick += (s, e) => _engine.Tick();
             _timer.Start();
 
-            KeyDown += GameForm_KeyDown;   // надёжнее, чем OnKeyDown при фокусе
+            KeyDown += GameForm_KeyDown;
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -952,11 +952,9 @@ namespace PacMan_Melnikov
             GameSettings.Instance.MusicVolume = _volume.Value / 10.0;
             _engine.Sound.SetMusicVolume(_volume.Value / 10.0);
 
-            _overlay.Visible = false;
-            _startBtn.Visible = true;
-            _restartBtn.Visible = false;
-
-            _engine.Start();
+            _overlay.Visible = false;      // скрываем меню
+            _engine.Start();               // запускаем игру
+            _canvas.Invalidate();          // перерисовать поле
 
             this.ActiveControl = null;
             this.Focus();
@@ -984,10 +982,9 @@ namespace PacMan_Melnikov
 
         private void Canvas_Paint(object sender, PaintEventArgs e)
         {
-            if (_bg == null) return;
-
-            var g = _bg.Graphics;
-            g.ResetTransform();
+            var g = e.Graphics;
+            g.Clear(Color.Black);
+            if (_engine == null) return;
 
             float worldW = GameEngine.WorldW;
             float worldH = GameEngine.WorldH;
@@ -996,14 +993,13 @@ namespace PacMan_Melnikov
             float sy = _canvas.ClientSize.Height / worldH;
             float s = Math.Min(sx, sy);
 
-            float offsetX = (_canvas.ClientSize.Width - worldW * s) / 2f;
-            float offsetY = (_canvas.ClientSize.Height - worldH * s) / 2f;
+            float ox = (_canvas.ClientSize.Width - worldW * s) / 2f;
+            float oy = (_canvas.ClientSize.Height - worldH * s) / 2f;
 
-            g.TranslateTransform(offsetX, offsetY);
+            g.TranslateTransform(ox, oy);
             g.ScaleTransform(s, s);
 
             _engine.Draw(g);
-            _bg.Render(e.Graphics);
         }
 
         private void GameForm_KeyDown(object sender, KeyEventArgs e)
