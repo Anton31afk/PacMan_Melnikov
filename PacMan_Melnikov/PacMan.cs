@@ -20,5 +20,1003 @@ namespace PacMan_Melnikov
         public double GhostSpeed { get; set; } = 5.0;
         public double MusicVolume { get; set; } = 0.5;
     }
+    /// <summary>
+    /// Levels
+    /// </summary>
+    public static class Levels
+    {
+        public static readonly string[][] All = new string[][]
+        {
+            new[]
+            {
+                "###################",
+                "#........#........#",
+                "#o##.###.#.###.##o#",
+                "#.................#",
+                "#.##.#.#####.#.##.#",
+                "#....#...#...#....#",
+                "####.###.#.###.####",
+                "   #.#.......#.#   ",
+                "####.#.##-##.#.####",
+                "    ...#GGG#...    ",
+                "####.#.#####.#.####",
+                "   #.#.......#.#   ",
+                "####.#.#####.#.####",
+                "#........#........#",
+                "#.##.###.#.###.##.#",
+                "#o.#.....P.....#.o#",
+                "##.#.#.#####.#.#.##",
+                "#....#...#...#....#",
+                "#.######.#.######.#",
+                "#.................#",
+                "###################"
+            },
+            new[]
+            {
+                "###################",
+                "#........#........#",
+                "#.##.###.#.###.##.#",
+                "#o...............o#",
+                "#.##.#.#####.#.##.#",
+                "#....#...#...#....#",
+                "####.###.#.###.####",
+                "   #.#.......#.#   ",
+                "####.#.##-##.#.####",
+                "    ...#GGG#...    ",
+                "####.#.#####.#.####",
+                "   #.#.......#.#   ",
+                "####.#.#####.#.####",
+                "#........#........#",
+                "#.##.###.#.###.##.#",
+                "#o.#.....P.....#.o#",
+                "##.#.#.#####.#.#.##",
+                "#....#...#...#....#",
+                "#.######.#.######.#",
+                "#.................#",
+                "###################"
+            },
+            new[]
+            {
+                "###################",
+                "#........#........#",
+                "#.##.###.#.###.##.#",
+                "#.................#",
+                "#.###.###.###.###.#",
+                "#....#...#...#....#",
+                "####.#.#####.#.####",
+                "   #.#.......#.#   ",
+                "####.#.##-##.#.####",
+                "    ...#GGG#...    ",
+                "####.#.#####.#.####",
+                "   #.#.......#.#   ",
+                "####.#.#####.#.####",
+                "#........#........#",
+                "#.###.###.###.###.#",
+                "#o.#.....P.....#.o#",
+                "##.#.#.#####.#.#.##",
+                "#....#...#...#....#",
+                "#.######.#.######.#",
+                "#.................#",
+                "###################"
+            },
+            new[]
+            {
+                "###################",
+                "#o...............o#",
+                "#.####.#####.####.#",
+                "#.#..............#.#",
+                "#.#.####.###.####.#",
+                "#...#...#...#...#.#",
+                "###.#.#.###.#.#.#.#",
+                "  #.#.#.....#.#.#  ",
+                "###.#.#.##-##.#.#.#",
+                "  ...#.#GGG#.#...  ",
+                "###.#.#.#####.#.#.#",
+                "  #.#.#.......#.#  ",
+                "###.#.#.#####.#.#.#",
+                "#...#...#...#...#.#",
+                "#.#.####.###.####.#",
+                "#.#.....P........#.#",
+                "#.#.####.#######.#.#",
+                "#...#...........#.#",
+                "#.#####.#########.#",
+                "#.................#",
+                "###################"
+            },
+            new[]
+            {
+                "###################",
+                "#........#........#",
+                "#.##.###.#.###.##.#",
+                "#o...............o#",
+                "#.#.##.#.#.#.##.#.#",
+                "#.#....#...#....#.#",
+                "#.####.#####.####.#",
+                "     #.......#     ",
+                "####.#.##-##.#.####",
+                "    ...#GGG#...    ",
+                "####.#.#####.#.####",
+                "     #.......#     ",
+                "#.####.#####.####.#",
+                "#.#....#...#....#.#",
+                "#.#.##.#.#.#.##.#.#",
+                "#o.....P..........#",
+                "#.##.#.#####.#.##.#",
+                "#....#...#...#....#",
+                "#.######.#.######.#",
+                "#.................#",
+                "###################"
+            }
+        };
+    }
+    /// <summary>
+    /// Maze
+    /// </summary>
+    public sealed class Maze
+    {
+        public int Rows { get; }
+        public int Cols { get; }
+        public char[,] Grid { get; private set; }
+        public List<(int r, int c)> Pellets { get; } = new List<(int r, int c)>();
+        public List<(int r, int c)> PowerPellets { get; } = new List<(int r, int c)>();
+        public (int r, int c) PacStart { get; private set; }
+        public (int r, int c) GhostStart { get; private set; }
+        public List<(int r, int c)> GhostStarts { get; } = new List<(int r, int c)>();
 
+        public Maze(string[] rows)
+        {
+            Rows = rows.Length;
+            Cols = rows[0].Length;
+            Grid = new char[Rows, Cols];
+            for (int r = 0; r < Rows; r++)
+                for (int c = 0; c < Cols; c++)
+                {
+                    char ch = rows[r][c];
+                    Grid[r, c] = ch;
+                    if (ch == '.') Pellets.Add((r, c));
+                    else if (ch == 'o') PowerPellets.Add((r, c));
+                    else if (ch == 'P') PacStart = (r, c);
+                    else if (ch == 'G') GhostStarts.Add((r, c));
+                }
+            if (GhostStarts.Count > 0) GhostStart = GhostStarts[0];
+        }
+
+        public bool IsWalkable(int r, int c, bool isGhost)
+        {
+            if (r < 0 || r >= Rows || c < 0 || c >= Cols) return false;
+            char ch = Grid[r, c];
+            if (ch == '#') return false;
+            if (ch == '-' && !isGhost) return false;
+            return true;
+        }
+
+        public int RemainingDots => Pellets.Count + PowerPellets.Count;
+
+        public void RemovePellet(int r, int c)
+        {
+            Pellets.Remove((r, c));
+            PowerPellets.Remove((r, c));
+            if (Grid[r, c] == '.' || Grid[r, c] == 'o') Grid[r, c] = ' ';
+        }
+    }
+    /// <summary>
+    /// Voice
+    /// </summary>
+    public sealed class SoundManager : IDisposable
+    {
+        private readonly SoundPlayer _music;
+        private readonly SoundPlayer _siren;
+        private readonly SoundPlayer _eat;
+        private readonly SoundPlayer _power;
+        private readonly SoundPlayer _win;
+        private readonly SoundPlayer _lose;
+        private bool _musicOn;
+
+        public SoundManager()
+        {
+            var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets");
+            string P(string f) => Path.Combine(dir, f);
+            _music = LoadIfExists(P("music.wav"));
+            _siren = LoadIfExists(P("siren.wav"));
+            _eat = LoadIfExists(P("eat.wav"));
+            _power = LoadIfExists(P("power.wav"));
+            _win = LoadIfExists(P("win.wav"));
+            _lose = LoadIfExists(P("lose.wav"));
+        }
+
+        private SoundPlayer LoadIfExists(string p)
+        {
+            if (!File.Exists(p)) return null;
+            try { return new SoundPlayer(p); } catch { return null; }
+        }
+
+        public void StartMusic() { try { _music?.PlayLooping(); _musicOn = true; } catch { } }
+        public void StopMusic() { try { _music?.Stop(); _musicOn = false; } catch { } }
+        public void StartSiren() { try { _siren?.PlayLooping(); } catch { } }
+        public void StopSiren() { try { _siren?.Stop(); } catch { } }
+        public void SetMusicVolume(double v) { }
+
+        private void Sfx(SoundPlayer sp) { try { sp?.Play(); } catch { } }
+        public void Eat() => Sfx(_eat);
+        public void Power() => Sfx(_power);
+        public void Win() => Sfx(_win);
+        public void Lose() => Sfx(_lose);
+
+        public void Dispose() { StopMusic(); StopSiren(); }
+    }
+    /// <summary>
+    /// PacMan
+    /// </summary>
+    public sealed class PacMan
+    {
+        public double X { get; set; }
+        public double Y { get; set; }
+        public Direction CurrentDir { get; set; } = Direction.Left;
+        public Direction DesiredDir { get; set; } = Direction.None;
+        private double _phase;
+
+        public void Reset(double x, double y)
+        {
+            X = x; Y = y;
+            CurrentDir = Direction.Left;
+            DesiredDir = Direction.None;
+            _phase = 0;
+        }
+
+        public bool AtCenter => Math.Abs(X - Math.Round(X)) < 0.05 && Math.Abs(Y - Math.Round(Y)) < 0.05;
+
+        public void TryTurn(Maze maze)
+        {
+            if (DesiredDir == Direction.None || !AtCenter) return;
+            int r = (int)Math.Round(Y), c = (int)Math.Round(X);
+            var (dr, dc) = DirVec(DesiredDir);
+            if (maze.IsWalkable(r + dr, c + dc, false))
+            {
+                X = c; Y = r;
+                CurrentDir = DesiredDir;
+                DesiredDir = Direction.None;
+            }
+        }
+
+        public void Move(Maze maze, double speed, double dt)
+        {
+            double dist = speed * dt;
+            var (dr, dc) = DirVec(CurrentDir);
+
+            if (dr != 0)
+            {
+                double cy = Math.Round(Y);
+                if ((dr > 0 && Y + dist >= cy) || (dr < 0 && Y - dist <= cy))
+                {
+                    double rem = dist - Math.Abs(cy - Y);
+                    Y = cy; X = Math.Round(X);
+                    if (maze.IsWalkable((int)Y + dr, (int)X + dc, false)) Y += dr * rem;
+                    return;
+                }
+            }
+            else if (dc != 0)
+            {
+                double cx = Math.Round(X);
+                if ((dc > 0 && X + dist >= cx) || (dc < 0 && X - dist <= cx))
+                {
+                    double rem = dist - Math.Abs(cx - X);
+                    X = cx; Y = Math.Round(Y);
+                    if (maze.IsWalkable((int)Y + dr, (int)X + dc, false)) X += dc * rem;
+                    return;
+                }
+            }
+
+            int r = (int)Math.Round(Y), c = (int)Math.Round(X);
+            if (!maze.IsWalkable(r + dr, c + dc, false) && AtCenter) return;
+            X += dc * dist; Y += dr * dist;
+        }
+
+        public void Draw(Graphics g, float cell)
+        {
+            _phase += 0.25;
+            double mouth = 15 + Math.Sin(_phase) * 15;
+            float cx = (float)(X * cell + cell / 2);
+            float cy = (float)(Y * cell + cell / 2);
+            float R = cell * 0.36f;
+
+            float baseAngle = CurrentDir switch
+            {
+                Direction.Right => 0,
+                Direction.Down => 90,
+                Direction.Left => 180,
+                Direction.Up => 270,
+                _ => 0
+            };
+
+            using var brush = new SolidBrush(Color.FromArgb(255, 220, 0));
+            using var pen = new Pen(Color.Black, 1);
+
+            var rect = new RectangleF(cx - R, cy - R, R * 2, R * 2);
+            g.FillPie(brush, rect.X, rect.Y, rect.Width, rect.Height, baseAngle + (float)mouth, 360f - (float)mouth * 2);
+            g.DrawPie(pen, rect.X, rect.Y, rect.Width, rect.Height, baseAngle + (float)mouth, 360f - (float)mouth * 2);
+        }
+
+        public static (int dr, int dc) DirVec(Direction d) => d switch
+        {
+            Direction.Up => (-1, 0),
+            Direction.Down => (1, 0),
+            Direction.Left => (0, -1),
+            Direction.Right => (0, 1),
+            _ => (0, 0)
+        };
+    }
+    /// <summary>
+    /// Ghosts
+    /// </summary>
+    public enum GhostType { Chaser, Ambusher, Wanderer }
+
+    public static class GhostAI
+    {
+        private static readonly Random _rng = new();
+
+        public static Direction Choose(GhostType type, Maze maze, int r, int c, Direction cur, (int r, int c) pac)
+        {
+            var opts = new List<(Direction d, int dr, int dc)>();
+            foreach (Direction d in new[] { Direction.Up, Direction.Down, Direction.Left, Direction.Right })
+            {
+                if (d == Opp(cur)) continue;
+                var (dr, dc) = PacMan.DirVec(d);
+                if (maze.IsWalkable(r + dr, c + dc, true)) opts.Add((d, dr, dc));
+            }
+            if (opts.Count == 0)
+            {
+                var back = Opp(cur);
+                var (dr, dc) = PacMan.DirVec(back);
+                return maze.IsWalkable(r + dr, c + dc, true) ? back : Direction.None;
+            }
+
+            switch (type)
+            {
+                case GhostType.Chaser: return Closest(opts, pac.r, pac.c, r, c);
+                case GhostType.Ambusher:
+                    return Closest(opts, pac.r + (pac.r - r), pac.c + (pac.c - c), r, c);
+                default:
+                    var straight = opts.FindIndex(o => o.d == cur);
+                    if (straight >= 0 && _rng.NextDouble() < 0.6) return opts[straight].d;
+                    return opts[_rng.Next(opts.Count)].d;
+            }
+        }
+
+        private static Direction Closest(List<(Direction d, int dr, int dc)> opts, int tr, int tc, int r, int c)
+        {
+            double best = double.MaxValue; Direction pick = opts[0].d;
+            foreach (var o in opts)
+            {
+                double dist = Math.Abs((r + o.dr) - tr) + Math.Abs((c + o.dc) - tc);
+                if (dist < best) { best = dist; pick = o.d; }
+            }
+            return pick;
+        }
+
+        public static Direction Opp(Direction d) => d switch
+        {
+            Direction.Up => Direction.Down,
+            Direction.Down => Direction.Up,
+            Direction.Left => Direction.Right,
+            Direction.Right => Direction.Left,
+            _ => Direction.None
+        };
+    }
+
+    public sealed class Ghost
+    {
+        public double X { get; set; }
+        public double Y { get; set; }
+        public Direction Dir { get; set; } = Direction.Left;
+        public GhostType Type { get; set; }
+        public bool Frightened { get; set; }
+        public double FrightenedTimeLeft { get; set; }
+        public bool Eaten { get; set; }
+        public Color NormalColor { get; set; }
+
+        public void Reset(double x, double y)
+        {
+            X = x; Y = y;
+            Dir = Direction.Left; Frightened = false; Eaten = false;
+        }
+
+        public void Move(Maze maze, double speed, double dt, (int r, int c) pacCell)
+        {
+            if (Eaten)
+            {
+                var gs = maze.GhostStart;
+                X = gs.c; Y = gs.r;
+                Eaten = false; Frightened = false; Dir = Direction.Right;
+                return;
+            }
+
+            bool atCenter = Math.Abs(X - Math.Round(X)) < 0.05 && Math.Abs(Y - Math.Round(Y)) < 0.05;
+            if (atCenter)
+            {
+                int r = (int)Math.Round(Y), c = (int)Math.Round(X);
+                X = c; Y = r;
+
+                if (Frightened)
+                {
+                    var opts = new List<(Direction d, int dr, int dc)>();
+                    foreach (Direction d in new[] { Direction.Up, Direction.Down, Direction.Left, Direction.Right })
+                    {
+                        if (d == GhostAI.Opp(Dir)) continue;
+                        var (dr, dc) = PacMan.DirVec(d);
+                        if (maze.IsWalkable(r + dr, c + dc, true)) opts.Add((d, dr, dc));
+                    }
+                    if (opts.Count > 0) Dir = opts[new Random().Next(opts.Count)].d;
+                }
+                else
+                {
+                    var d = GhostAI.Choose(Type, maze, r, c, Dir, pacCell);
+                    if (d != Direction.None) Dir = d;
+                }
+            }
+
+            double dist = speed * dt;
+            var (drr, dcc) = PacMan.DirVec(Dir);
+            int rr = (int)Math.Round(Y), cc = (int)Math.Round(X);
+            if (maze.IsWalkable(rr + drr, cc + dcc, true))
+            {
+                X += dcc * dist; Y += drr * dist;
+            }
+            else { X = Math.Round(X); Y = Math.Round(Y); }
+        }
+
+        public void Draw(Graphics g, float cell)
+        {
+            float cx = (float)(X * cell + cell / 2);
+            float cy = (float)(Y * cell + cell / 2);
+            float r = cell * 0.36f;
+
+            if (!Eaten)
+            {
+                Color c;
+                if (Frightened)
+                {
+                    if (FrightenedTimeLeft < 2.0 && ((int)(FrightenedTimeLeft * 6) % 2 == 0))
+                        c = Color.White;
+                    else
+                        c = Color.FromArgb(33, 33, 222);
+                }
+                else c = NormalColor;
+
+                using var b = new SolidBrush(c);
+                using var p = new Pen(Color.Black, 1);
+                g.FillPie(b, cx - r, cy - r, r * 2, r * 2, 180, 180);
+                g.DrawPie(p, cx - r, cy - r, r * 2, r * 2, 180, 180);
+                g.FillRectangle(b, cx - r, cy, r * 2, r * 0.7f);
+                // юбочка-зигзаг
+                float w = r * 2f / 3f;
+                for (int i = 0; i < 3; i++)
+                {
+                    var tri = new PointF[]
+                    {
+                        new PointF(cx - r + i * w, cy + r * 0.7f),
+                        new PointF(cx - r + i * w + w / 2, cy + r * 0.4f),
+                        new PointF(cx - r + (i + 1) * w, cy + r * 0.7f)
+                    };
+                    g.FillPolygon(b, tri);
+                }
+            }
+
+            using var white = new SolidBrush(Color.White);
+            using var black = new SolidBrush(Color.Black);
+            float eyeW = r * 0.5f, eyeH = r * 0.6f;
+            g.FillEllipse(white, cx - r * 0.6f, cy - r * 0.5f, eyeW, eyeH);
+            g.FillEllipse(white, cx + r * 0.1f, cy - r * 0.5f, eyeW, eyeH);
+
+            float dx = 0, dy = 0;
+            switch (Dir)
+            {
+                case Direction.Left: dx = -r * 0.2f; break;
+                case Direction.Right: dx = r * 0.2f; break;
+                case Direction.Up: dy = -r * 0.2f; break;
+                case Direction.Down: dy = r * 0.2f; break;
+            }
+            g.FillEllipse(black, cx - r * 0.4f + dx, cy - r * 0.3f + dy, eyeW * 0.5f, eyeH * 0.5f);
+            g.FillEllipse(black, cx + r * 0.3f + dx, cy - r * 0.3f + dy, eyeW * 0.5f, eyeH * 0.5f);
+        }
+    }
+    /// <summary>
+    /// Engine
+    /// </summary>
+    public sealed class GameEngine : IDisposable
+    {
+        public const float Cell = 28f;
+        public const int WorldW = 580;
+        public const int WorldH = 640;
+
+        private readonly GameSettings _settings = GameSettings.Instance;
+        public SoundManager Sound { get; } = new();
+
+        private Maze _maze;
+        private int _levelIndex, _score, _lives = 3;
+        private PacMan _pac;
+        private readonly List<Ghost> _ghosts = new();
+
+        private double _powerPulse;
+        private double _lastTick;
+        private bool _isRunning;
+
+        public event Action<int> ScoreChanged;
+        public event Action<int> LivesChanged;
+        public event Action<int> LevelChanged;
+        public event Action<int> GameOver;
+        public event Action<int> GameWon;
+        public event Action GameStarted;
+        public event Action RepaintRequested;
+
+        public bool IsRunning => _isRunning;
+
+        public void SetDirection(Direction d) { if (_pac != null) _pac.DesiredDir = d; }
+
+        public void Start()
+        {
+            _score = 0; _lives = 3; _levelIndex = 0;
+            ScoreChanged?.Invoke(_score);
+            LivesChanged?.Invoke(_lives);
+            LevelChanged?.Invoke(_levelIndex + 1);
+            LoadLevel(_levelIndex);
+            _isRunning = true;
+            _lastTick = Environment.TickCount / 1000.0;
+            Sound.StartMusic();
+            GameStarted?.Invoke();
+        }
+
+        private void LoadLevel(int idx)
+        {
+            _ghosts.Clear();
+            _powerPulse = 0;
+
+            _maze = new Maze(Levels.All[idx % Levels.All.Length]);
+
+            _pac = new PacMan();
+            _pac.Reset(_maze.PacStart.c, _maze.PacStart.r);
+
+            var types = new[] { GhostType.Chaser, GhostType.Ambusher, GhostType.Wanderer };
+            var colors = new[]
+            {
+                Color.FromArgb(255, 0, 0),
+                Color.FromArgb(255, 184, 255),
+                Color.FromArgb(255, 184, 82)
+            };
+            for (int i = 0; i < 3; i++)
+            {
+                var g = new Ghost { Type = types[i], NormalColor = colors[i] };
+                var s = _maze.GhostStarts[i % _maze.GhostStarts.Count];
+                g.Reset(s.c, s.r);
+                _ghosts.Add(g);
+            }
+        }
+
+        public void Tick()
+        {
+            if (!_isRunning) return;
+
+            double now = Environment.TickCount / 1000.0;
+            double dt = _lastTick == 0 ? 0.016 : Math.Min(0.05, now - _lastTick);
+            _lastTick = now;
+
+            _pac.TryTurn(_maze);
+            _pac.Move(_maze, _settings.PacSpeed, dt);
+
+            int pr = (int)Math.Round(_pac.Y), pc = (int)Math.Round(_pac.X);
+            if (_pac.AtCenter)
+            {
+                if (_maze.Grid[pr, pc] == '.')
+                {
+                    _maze.RemovePellet(pr, pc);
+                    _score += 10;
+                    ScoreChanged?.Invoke(_score);
+                    Sound.Eat();
+                }
+                else if (_maze.Grid[pr, pc] == 'o')
+                {
+                    _maze.RemovePellet(pr, pc);
+                    _score += 50;
+                    ScoreChanged?.Invoke(_score);
+                    Sound.Power();
+                    foreach (var g in _ghosts) { g.Frightened = true; g.FrightenedTimeLeft = 7.0; }
+                }
+            }
+
+            var pacCell = ((int)Math.Round(_pac.Y), (int)Math.Round(_pac.X));
+            foreach (var g in _ghosts)
+            {
+                if (g.Frightened)
+                {
+                    g.FrightenedTimeLeft -= dt;
+                    if (g.FrightenedTimeLeft <= 0) g.Frightened = false;
+                }
+                g.Move(_maze, _settings.GhostSpeed, dt, pacCell);
+
+                if (Math.Abs(g.X - _pac.X) < 0.6 && Math.Abs(g.Y - _pac.Y) < 0.6)
+                {
+                    if (g.Frightened && !g.Eaten)
+                    {
+                        g.Eaten = true;
+                        _score += 200;
+                        ScoreChanged?.Invoke(_score);
+                    }
+                    else if (!g.Eaten)
+                    {
+                        _lives--;
+                        LivesChanged?.Invoke(_lives);
+                        Sound.Lose();
+                        if (_lives <= 0) { EndGame(); return; }
+                        _pac.Reset(_maze.PacStart.c, _maze.PacStart.r);
+                        foreach (var gg in _ghosts)
+                        {
+                            var s = _maze.GhostStarts[0];
+                            gg.Reset(s.c, s.r);
+                        }
+                    }
+                }
+            }
+
+            if (_maze.RemainingDots == 0)
+            {
+                _levelIndex++;
+                if (_levelIndex >= Levels.All.Length)
+                {
+                    _isRunning = false;
+                    Sound.StopMusic();
+                    Sound.Win();
+                    GameWon?.Invoke(_score);
+                }
+                else
+                {
+                    LevelChanged?.Invoke(_levelIndex + 1);
+                    LoadLevel(_levelIndex);
+                }
+            }
+
+            RepaintRequested?.Invoke();
+        }
+
+        private void EndGame()
+        {
+            _isRunning = false;
+            Sound.StopMusic();
+            Sound.Lose();
+            GameOver?.Invoke(_score);
+        }
+
+        public void Draw(Graphics g)
+        {
+            if (_maze == null) return;
+
+            g.Clear(Color.Black);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            using var wallFill = new SolidBrush(Color.FromArgb(25, 25, 166));
+            using var wallStroke = new Pen(Color.FromArgb(33, 33, 222), 2);
+            for (int r = 0; r < _maze.Rows; r++)
+                for (int c = 0; c < _maze.Cols; c++)
+                {
+                    char ch = _maze.Grid[r, c];
+                    if (ch == '#')
+                    {
+                        var rect = new RectangleF(c * Cell, r * Cell, Cell, Cell);
+                        g.FillRectangle(wallFill, rect);
+                        g.DrawRectangle(wallStroke, rect.X, rect.Y, rect.Width, rect.Height);
+                    }
+                    else if (ch == '-')
+                    {
+                        using var door = new SolidBrush(Color.FromArgb(255, 184, 255));
+                        g.FillRectangle(door, c * Cell, r * Cell + Cell / 2 - 1.5f, Cell, 3);
+                    }
+                }
+
+            using var dotBrush = new SolidBrush(Color.FromArgb(255, 229, 180));
+            _powerPulse += 0.15;
+            float powerSize = 10 + (float)Math.Sin(_powerPulse) * 2f;
+
+            foreach (var (r, c) in _maze.Pellets)
+                g.FillEllipse(dotBrush, c * Cell + Cell / 2 - 2, r * Cell + Cell / 2 - 2, 4, 4);
+
+            foreach (var (r, c) in _maze.PowerPellets)
+                g.FillEllipse(dotBrush, c * Cell + Cell / 2 - powerSize / 2, r * Cell + Cell / 2 - powerSize / 2, powerSize, powerSize);
+
+            foreach (var gh in _ghosts) gh.Draw(g, Cell);
+            _pac.Draw(g, Cell);
+        }
+
+        public void Dispose() { Sound.Dispose(); }
+    }
+    /// <summary>
+    /// Form
+    /// </summary>
+    public class GameForm : Form
+    {
+        private const int CanvasW = 580;
+        private const int CanvasH = 640;
+        private const int HudW = 60;
+
+        private Panel _canvas;
+        private Label _scoreValue, _livesValue, _levelValue;
+        private Panel _overlay;
+        private Label _overlayTitle, _overlayHint;
+        private TrackBar _pacSpeed, _ghostSpeed, _volume;
+        private Button _startBtn, _restartBtn;
+        private System.Windows.Forms.Timer _timer;
+
+        private GameEngine _engine;
+        private readonly BufferedGraphicsContext _bgContext = BufferedGraphicsManager.Current;
+        private BufferedGraphics _bg;
+
+        public GameForm()
+        {
+            Text = "Pac-Man WinForms";
+            BackColor = Color.Black;
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+            KeyPreview = true;
+
+            BuildUi();
+
+            _engine = new GameEngine();
+            _engine.ScoreChanged += v => _scoreValue.Text = v.ToString();
+            _engine.LivesChanged += v => _livesValue.Text = v.ToString();
+            _engine.LevelChanged += v => _levelValue.Text = v.ToString();
+            _engine.GameOver += OnGameOver;
+            _engine.GameWon += OnGameWon;
+            _engine.GameStarted += () => _overlay.Visible = false;
+            _engine.RepaintRequested += () => _canvas.Invalidate();
+
+            _canvas.Paint += Canvas_Paint;
+
+            _timer = new System.Windows.Forms.Timer { Interval = 16 };
+            _timer.Tick += (s, e) => _engine.Tick();
+            _timer.Start();
+
+            KeyDown += GameForm_KeyDown;   // надёжнее, чем OnKeyDown при фокусе
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            _timer.Stop();
+            _engine.Dispose();
+            _bg?.Dispose();
+            base.OnFormClosing(e);
+        }
+
+        private void BuildUi()
+        {
+            _canvas = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.Black
+            };
+            Controls.Add(_canvas);
+
+            _bg = _bgContext.Allocate(_canvas.CreateGraphics(), _canvas.ClientRectangle);
+
+            var hud = new Panel
+            {
+                Location = new Point(CanvasW, 0),
+                Size = new Size(HudW, CanvasH),
+                BackColor = Color.Black
+            };
+            Controls.Add(hud);
+
+            int y = 12;
+            hud.Controls.Add(MakeLabel("СЧЁТ", 6, y)); y += 16;
+            _scoreValue = MakeValue("0", 6, y); hud.Controls.Add(_scoreValue); y += 38;
+
+            hud.Controls.Add(MakeLabel("ЖИЗНИ", 6, y)); y += 16;
+            _livesValue = MakeValue("3", 6, y); hud.Controls.Add(_livesValue); y += 38;
+
+            hud.Controls.Add(MakeLabel("УРОВЕНЬ", 6, y)); y += 16;
+            _levelValue = MakeValue("1", 6, y); hud.Controls.Add(_levelValue);
+
+            _overlay = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(230, 0, 0, 0)
+            };
+            Controls.Add(_overlay);
+            _overlay.BringToFront();
+
+            var center = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 1,
+                BackColor = Color.Transparent
+            };
+            center.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            center.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            _overlay.Controls.Add(center);
+
+            var stack = new Panel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Width = 340,
+                BackColor = Color.Transparent,
+                Anchor = AnchorStyles.None
+            };
+            center.Controls.Add(stack, 0, 0);
+
+            _overlayTitle = new Label
+            {
+                Text = "PAC-MAN",
+                ForeColor = Color.Yellow,
+                Font = new Font("Segoe UI", 34, FontStyle.Bold),
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Size = new Size(340, 60),
+                Location = new Point(0, 0)
+            };
+            stack.Controls.Add(_overlayTitle);
+
+            _overlayHint = new Label
+            {
+                Text = "Стрелки / WASD — движение",
+                ForeColor = Color.FromArgb(220, 220, 220),
+                Font = new Font("Segoe UI", 12),
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Size = new Size(340, 40),
+                Location = new Point(0, 65)
+            };
+            stack.Controls.Add(_overlayHint);
+
+            y = 115;
+            y = AddSlider(stack, "Скорость Пакмана", 3, 10, 6, 0, y, out _pacSpeed);
+            y = AddSlider(stack, "Скорость призраков", 2, 9, 5, 0, y, out _ghostSpeed);
+            y = AddSlider(stack, "Громкость музыки", 0, 10, 5, 0, y, out _volume);
+            y += 10;
+
+            _startBtn = new Button
+            {
+                Text = "НАЧАТЬ ИГРУ",
+                Size = new Size(340, 40),
+                Location = new Point(0, y),
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                BackColor = Color.FromArgb(25, 25, 166),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat
+            };
+            _startBtn.Click += StartClick;
+            stack.Controls.Add(_startBtn);
+            y += 48;
+
+            _restartBtn = new Button
+            {
+                Text = "ЗАНОВО",
+                Size = new Size(340, 40),
+                Location = new Point(0, y),
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                BackColor = Color.FromArgb(25, 25, 166),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Visible = false
+            };
+            _restartBtn.Click += StartClick;
+            stack.Controls.Add(_restartBtn);
+
+            stack.Height = y + 48;
+        }
+
+        private Label MakeLabel(string t, int x, int y) => new Label
+        {
+            Text = t,
+            ForeColor = Color.Yellow,
+            Font = new Font("Segoe UI", 8, FontStyle.Regular),
+            Location = new Point(x, y),
+            AutoSize = true
+        };
+
+        private Label MakeValue(string t, int x, int y) => new Label
+        {
+            Text = t,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 14, FontStyle.Bold),
+            Location = new Point(x, y),
+            AutoSize = true
+        };
+
+        private int AddSlider(Control parent, string label, int min, int max, int val, int x, int y, out TrackBar tb)
+        {
+            parent.Controls.Add(new Label
+            {
+                Text = label,
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 10),
+                Location = new Point(x, y),
+                AutoSize = true
+            });
+            y += 22;
+
+            tb = new TrackBar
+            {
+                Minimum = min,
+                Maximum = max,
+                Value = val,
+                TickFrequency = (max - min) / 5,
+                Location = new Point(x, y),
+                Size = new Size(340, 36)
+            };
+            parent.Controls.Add(tb);
+            return y + 40;
+        }
+
+        private void StartClick(object sender, EventArgs e)
+        {
+            GameSettings.Instance.PacSpeed = _pacSpeed.Value;
+            GameSettings.Instance.GhostSpeed = _ghostSpeed.Value;
+            GameSettings.Instance.MusicVolume = _volume.Value / 10.0;
+            _engine.Sound.SetMusicVolume(_volume.Value / 10.0);
+
+            _overlay.Visible = false;
+            _startBtn.Visible = true;
+            _restartBtn.Visible = false;
+
+            _engine.Start();
+
+            this.ActiveControl = null;
+            this.Focus();
+        }
+
+        private void OnGameOver(int score)
+        {
+            _overlayTitle.Text = "ИГРА ОКОНЧЕНА";
+            _overlayHint.Text = $"Счёт: {score}\nНажмите «Заново»";
+            _overlay.Visible = true;
+            _overlay.BringToFront();
+            _startBtn.Visible = false;
+            _restartBtn.Visible = true;
+        }
+
+        private void OnGameWon(int score)
+        {
+            _overlayTitle.Text = "ПОБЕДА!";
+            _overlayHint.Text = $"Все уровни пройдены!\n Ваш счёт: {score}";
+            _overlay.Visible = true;
+            _overlay.BringToFront();
+            _startBtn.Visible = false;
+            _restartBtn.Visible = true;
+        }
+
+        private void Canvas_Paint(object sender, PaintEventArgs e)
+        {
+            if (_bg == null) return;
+
+            var g = _bg.Graphics;
+            g.ResetTransform();
+
+            float worldW = GameEngine.WorldW;
+            float worldH = GameEngine.WorldH;
+
+            float sx = _canvas.ClientSize.Width / worldW;
+            float sy = _canvas.ClientSize.Height / worldH;
+            float s = Math.Min(sx, sy);
+
+            float offsetX = (_canvas.ClientSize.Width - worldW * s) / 2f;
+            float offsetY = (_canvas.ClientSize.Height - worldH * s) / 2f;
+
+            g.TranslateTransform(offsetX, offsetY);
+            g.ScaleTransform(s, s);
+
+            _engine.Draw(g);
+            _bg.Render(e.Graphics);
+        }
+
+        private void GameForm_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (_engine == null || !_engine.IsRunning) return;
+
+            switch (e.KeyCode)
+            {
+                case Keys.Left: case Keys.A: _engine.SetDirection(Direction.Left); e.Handled = true; break;
+                case Keys.Right: case Keys.D: _engine.SetDirection(Direction.Right); e.Handled = true; break;
+                case Keys.Up: case Keys.W: _engine.SetDirection(Direction.Up); e.Handled = true; break;
+                case Keys.Down: case Keys.S: _engine.SetDirection(Direction.Down); e.Handled = true; break;
+            }
+        }
+    }
 }

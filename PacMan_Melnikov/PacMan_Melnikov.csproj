@@ -5,6 +5,7 @@
     <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
     <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
     <ProjectGuid>{12EB8FC6-D6FF-4603-9BFD-327A460FCB87}</ProjectGuid>
+	<LangVersion>latest</LangVersion>
     <OutputType>WinExe</OutputType>
     <RootNamespace>PacMan_Melnikov</RootNamespace>
     <AssemblyName>PacMan_Melnikov</AssemblyName>
