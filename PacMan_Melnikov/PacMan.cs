@@ -16,9 +16,9 @@ namespace PacMan_Melnikov
     public sealed class GameSettings
     {
         public static GameSettings Instance { get; } = new GameSettings();
-        public double PacSpeed { get; set; } = 6.0;
+        public double PacSpeed { get; set; } = 5.0;
         public double GhostSpeed { get; set; } = 5.0;
-        public double MusicVolume { get; set; } = 0.5;
+        public double MusicVolume { get; set; } = 3.0;
     }
     /// <summary>
     /// Levels
@@ -27,7 +27,7 @@ namespace PacMan_Melnikov
     {
         private static string[][] _all;
 
-        /// <summary>Ленивая загрузка всех уровней из папки Levels/*.txt.</summary>
+        /// <summary>Загрузка всех уровней из папки Levels/*.txt.</summary>
         public static string[][] All
         {
             get
@@ -198,7 +198,16 @@ namespace PacMan_Melnikov
 
         public bool IsWalkable(int r, int c, bool isGhost)
         {
-            if (r < 0 || r >= Rows || c < 0 || c >= Cols) return false;
+            if (c < 0 || c >= Cols)
+            {
+                if (r < 0 || r >= Rows) return false;
+                int edgeC = c < 0 ? 0 : Cols - 1;
+                char edgeChar = Grid[r, edgeC];
+                if (edgeChar == '#' || edgeChar == '-' && !isGhost) return false;
+                return true;
+            }
+
+            if (r < 0 || r >= Rows) return false;
             char ch = Grid[r, c];
             if (ch == '#') return false;
             if (ch == '-' && !isGhost) return false;
@@ -304,30 +313,29 @@ namespace PacMan_Melnikov
         public void Move(Maze maze, double speed, double dt)
         {
             double dist = speed * dt;
-            var (drr, dcc) = PacMan.DirVec(CurrentDir);
-            int rr = (int)Math.Round(Y);
-            int cc = (int)Math.Round(X);
+            if (dist <= 0) return;
 
-            // если впереди стена — прижимаемся к центру клетки и стоим
-            if (!maze.IsWalkable(rr + drr, cc + dcc, true))
+            var (dr, dc) = DirVec(CurrentDir);
+
+            int r = (int)Math.Round(Y);
+            int c = (int)Math.Round(X);
+
+            if (!maze.IsWalkable(r + dr, c + dc, false))
             {
-                Y = rr;
-                X = cc;
+                X = c;
+                Y = r;
                 return;
             }
 
-            // двигаемся
-            Y += drr * dist;
-            X += dcc * dist;
+            X += dc * dist;
+            Y += dr * dist;
 
-            // выравнивание перпендикулярной оси, чтобы не съезжать с коридора
-            if (drr != 0) X = cc;
-            if (dcc != 0) Y = rr;
+            if (dr != 0) X = c;
+            if (dc != 0) Y = r;
 
-            // «щёлкаем» к целому при проходе центра клетки
-            if (Math.Abs(X - Math.Round(X)) < 0.02) X = Math.Round(X);
-            if (Math.Abs(Y - Math.Round(Y)) < 0.02) Y = Math.Round(Y);
-
+            // Телепорт через туннель
+            if (X < -0.5) X += maze.Cols;
+            if (X > maze.Cols - 0.5) X -= maze.Cols;
         }
 
         public void Draw(Graphics g, float cell)
@@ -486,6 +494,8 @@ namespace PacMan_Melnikov
             if (maze.IsWalkable(rr + drr, cc + dcc, true))
             {
                 X += dcc * dist; Y += drr * dist;
+                if (X < -0.5) X += maze.Cols;
+                if (X > maze.Cols - 0.5) X -= maze.Cols;
             }
             else { X = Math.Round(X); Y = Math.Round(Y); }
         }
