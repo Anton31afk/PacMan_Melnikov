@@ -91,11 +91,16 @@ namespace PacMan_Melnikov
             return result.ToArray();
         }
     }
+    /// <summary>
+    /// Генератор лабиринта
+    /// </summary>
     public static class MazeGenerator
     {
+        private static readonly Random _rng = new Random();
+
         public static string[] Generate(int rows = 21, int cols = 19, int seed = 0)
         {
-            var rng = seed == 0 ? new Random() : new Random(seed);
+            var rng = seed == 0 ? _rng : new Random(seed);
             var g = new char[rows, cols];
 
             for (int r = 0; r < rows; r++)
@@ -608,10 +613,18 @@ namespace PacMan_Melnikov
             _powerPulse = 0;
 
             string[] rows;
-            if (idx < Levels.All.Length)
-                rows = Levels.All[idx];
-            else
+            if (EndlessMode)
+            {
                 rows = MazeGenerator.Generate(21, 19);
+            }
+            else if (idx < Levels.All.Length)
+            {
+                rows = Levels.All[idx];
+            }
+            else
+            {
+                rows = MazeGenerator.Generate(21, 19);
+            }
 
             _maze = new Maze(rows);
 
@@ -929,6 +942,7 @@ namespace PacMan_Melnikov
             y = AddSlider(stack, "Скорость призраков", 2, 9, 5, 0, y, out _ghostSpeed);
             y = AddSlider(stack, "Громкость музыки", 0, 10, 5, 0, y, out _volume);
             y += 10;
+
             stack.Controls.Add(new Label
             {
                 Text = "Режим:",
@@ -964,7 +978,9 @@ namespace PacMan_Melnikov
             };
             endlessBtn.Click += (s, e) => { _engine.EndlessMode = true; StartGame(); };
             stack.Controls.Add(endlessBtn);
+
             y += 48;
+
             _startBtn = new Button
             {
                 Text = "НАЧАТЬ ИГРУ",
@@ -973,24 +989,14 @@ namespace PacMan_Melnikov
                 Font = new Font("Segoe UI", 12, FontStyle.Bold),
                 BackColor = Color.FromArgb(25, 25, 166),
                 ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat
+                FlatStyle = FlatStyle.Flat,
+                Visible = false
             };
-            _startBtn.Visible = false;
             _startBtn.Click += StartClick;
             stack.Controls.Add(_startBtn);
+
             y += 48;
-            var exitBtn = new Button
-            {
-                Text = "ВЫХОД",
-                Size = new Size(340, 40),
-                Location = new Point(0, y + 48),
-                Font = new Font("Segoe UI", 12, FontStyle.Bold),
-                BackColor = Color.FromArgb(120, 20, 20),
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat
-            };
-            exitBtn.Click += (s, e) => Close();
-            stack.Controls.Add(exitBtn);
+
             _restartBtn = new Button
             {
                 Text = "ЗАНОВО",
@@ -1005,7 +1011,24 @@ namespace PacMan_Melnikov
             _restartBtn.Click += StartClick;
             stack.Controls.Add(_restartBtn);
 
-            stack.Height = y + 48;
+            y += 48;
+
+            var exitBtn = new Button
+            {
+                Text = "ВЫХОД",
+                Size = new Size(340, 40),
+                Location = new Point(0, y),
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                BackColor = Color.FromArgb(120, 20, 20),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat
+            };
+            exitBtn.Click += (s, e) => Close();
+            stack.Controls.Add(exitBtn);
+
+            y += 48;
+
+            stack.Height = y;
         }
 
         private Label MakeLabel(string t, int x, int y) => new Label
