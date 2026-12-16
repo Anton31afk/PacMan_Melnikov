@@ -1,4 +1,5 @@
 ﻿using System;
+using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -845,6 +846,13 @@ namespace PacMan_Melnikov
             FormBorderStyle = FormBorderStyle.None;
             WindowState = FormWindowState.Maximized;
             KeyPreview = true;
+            try
+            {
+                var icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PacMan.ico");
+                if (File.Exists(icoPath))
+                    Icon = new Icon(icoPath);
+            }
+            catch { /* игнорируем, если не удалось */ }
 
             BuildUi();
 
