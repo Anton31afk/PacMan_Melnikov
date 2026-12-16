@@ -821,7 +821,7 @@ namespace PacMan_Melnikov
         private Button _pauseResumeBtn, _pauseMenuBtn, _pauseExitBtn;
         private const int CanvasW = 580;
         private const int CanvasH = 640;
-        private const int HudW = 60;
+        private const int HudW = 150;
         private Panel _canvas;
         private Label _scoreValue, _livesValue, _levelValue;
         private Panel _overlay;
@@ -862,7 +862,13 @@ namespace PacMan_Melnikov
             _engine = new GameEngine();
             _engine.ScoreChanged += v => _scoreValue.Text = v.ToString();
             _engine.LivesChanged += v => _livesValue.Text = v.ToString();
-            _engine.LevelChanged += v => _levelValue.Text = v.ToString();
+            _engine.LevelChanged += v =>
+            {
+                if (_engine.EndlessMode)
+                    _levelValue.Text = "∞";     // всегда бесконечность
+                else
+                    _levelValue.Text = v.ToString();   // 1..5
+            };
             _engine.GameOver += OnGameOver;
             _engine.GameWon += OnGameWon;
             _engine.GameStarted += () => _overlay.Visible = false;
@@ -891,7 +897,6 @@ namespace PacMan_Melnikov
             _canvas = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Color.Black };
             _canvas.Paint += Canvas_Paint;
             Controls.Add(_canvas);
-
             _hud = new Panel
             {
                 Dock = DockStyle.Right,
@@ -900,32 +905,26 @@ namespace PacMan_Melnikov
             };
             Controls.Add(_hud);
             _hud.BringToFront();
+            _hud.Visible = false;
 
+            int y = 16;
+            _hud.Controls.Add(MakeLabel("СЧЁТ", 10, y)); y += 24;
+            _scoreValue = MakeValue("0", 10, y); _hud.Controls.Add(_scoreValue); y += 52;
 
-            _hud = new Panel
-            {
-                Dock = DockStyle.Right,
-                Width = HudW,                 
-                BackColor = Color.FromArgb(180, 0, 0, 0)  
-            };
-            Controls.Add(_hud);
-            _hud.BringToFront();
+            _hud.Controls.Add(MakeLabel("ЖИЗНИ", 10, y)); y += 24;
+            _livesValue = MakeValue("3", 10, y); _hud.Controls.Add(_livesValue); y += 52;
 
-            int y = 12;
-            _hud.Controls.Add(MakeLabel("СЧЁТ", 6, y)); y += 16;
-            _scoreValue = MakeValue("0", 6, y); _hud.Controls.Add(_scoreValue); y += 38;
-
-            _hud.Controls.Add(MakeLabel("ЖИЗНИ", 6, y)); y += 16;
-            _livesValue = MakeValue("3", 6, y); _hud.Controls.Add(_livesValue); y += 38;
-
-            _hud.Controls.Add(MakeLabel("УРОВЕНЬ", 6, y)); y += 16;
-            _levelValue = MakeValue("1", 6, y); _hud.Controls.Add(_levelValue);
+            _hud.Controls.Add(MakeLabel("УРОВЕНЬ", 10, y)); y += 24;
+            _levelValue = MakeValue("", 10, y); _hud.Controls.Add(_levelValue);
 
             _overlay = new Panel
             {
-                Dock = DockStyle.Fill,
+                Dock = DockStyle.Fill,               // на весь экран
                 BackColor = Color.FromArgb(230, 0, 0, 0)
             };
+
+            Controls.Add(_overlay);
+            _overlay.BringToFront();
             Controls.Add(_overlay);
             _overlay.BringToFront();
 
@@ -939,6 +938,9 @@ namespace PacMan_Melnikov
             center.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             center.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             _overlay.Controls.Add(center);
+            center.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            center.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            _overlay.Controls.Add(center);
 
             var stack = new Panel
             {
@@ -946,7 +948,7 @@ namespace PacMan_Melnikov
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Width = 340,
                 BackColor = Color.Transparent,
-                Anchor = AnchorStyles.None
+                Anchor = AnchorStyles.None          
             };
             center.Controls.Add(stack, 0, 0);
 
@@ -1150,7 +1152,7 @@ namespace PacMan_Melnikov
         {
             Text = t,
             ForeColor = Color.Yellow,
-            Font = new Font("Segoe UI", 8, FontStyle.Regular),
+            Font = new Font("Segoe UI", 12, FontStyle.Regular),
             Location = new Point(x, y),
             AutoSize = true
         };
@@ -1159,7 +1161,7 @@ namespace PacMan_Melnikov
         {
             Text = t,
             ForeColor = Color.White,
-            Font = new Font("Segoe UI", 14, FontStyle.Bold),
+            Font = new Font("Segoe UI", 24, FontStyle.Bold),
             Location = new Point(x, y),
             AutoSize = true
         };
@@ -1225,10 +1227,10 @@ namespace PacMan_Melnikov
             _startBtn.Visible = false;
             _restartBtn.Visible = false;
 
-            _scoreValue.Text = "0";
-            _livesValue.Text = "3";
-            _levelValue.Text = "1";
-
+            _scoreValue.Text = "0"; 
+            _livesValue.Text = "3"; 
+            _levelValue.Text = "";   // в меню уровень пустой
+            _hud.Visible = false; //в меню скрыть панель
             ActiveControl = null;
             Focus();
         }
@@ -1242,6 +1244,10 @@ namespace PacMan_Melnikov
             _overlay.Visible = false;
             _engine.Start();
             _canvas.Invalidate();
+            _hud.Visible = true;
+            _scoreValue.Text = "0";
+            _livesValue.Text = "3";
+            _levelValue.Text = _engine.EndlessMode ? "∞" : "1";
 
             ActiveControl = null;
             Focus();
