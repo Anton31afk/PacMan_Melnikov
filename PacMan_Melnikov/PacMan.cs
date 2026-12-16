@@ -1,4 +1,5 @@
-﻿using System;
+﻿using PacMan_Melnikov;
+using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.Drawing;
@@ -281,21 +282,31 @@ namespace PacMan_Melnikov
     {
         public double X { get; set; }
         public double Y { get; set; }
-        public Direction CurrentDir { get; set; } = Direction.Left;
+
+        /// <summary>Куда реально движемся (None = стоим).</summary>
+        public Direction CurrentDir { get; set; } = Direction.None;
+
+        /// <summary>Куда хотим повернуть (нажато, но пока стена).</summary>
         public Direction DesiredDir { get; set; } = Direction.None;
+
+        /// <summary>Куда смотрит рот (последнее реальное направление).</summary>
+        public Direction Facing { get; set; } = Direction.Left;
+
         private double _phase;
 
         public void Reset(double x, double y)
         {
             X = x; Y = y;
-            CurrentDir = Direction.Left;
+            CurrentDir = Direction.None;
             DesiredDir = Direction.None;
+            Facing = Direction.Left;
             _phase = 0;
         }
 
-        public bool AtCenter => Math.Abs(X - Math.Round(X)) < 0.06
-                             && Math.Abs(Y - Math.Round(Y)) < 0.06;
+        public bool AtCenter => Math.Abs(X - Math.Round(X)) < 0.05
+                             && Math.Abs(Y - Math.Round(Y)) < 0.05;
 
+        /// <summary>Пытаемся применить нажатое направление, когда оказались в центре клетки.</summary>
         public void TryTurn(Maze maze)
         {
             if (DesiredDir == Direction.None) return;
@@ -306,31 +317,146 @@ namespace PacMan_Melnikov
 
             if (!maze.IsWalkable(r + dr, c + dc, false)) return;
 
-            // Если рядом с центром клетки — поворачиваем
-            if (Math.Abs(X - c) < 0.25 && Math.Abs(Y - r) < 0.25)
+            X = c;
+            Y = r;
+            CurrentDir = DesiredDir;
+            Facing = DesiredDir;
+            DesiredDir = Direction.None;
+        }
+        public class StylishTrackBar : TrackBar
+        {
+            public Color TrackColor { get; set; } = Color.FromArgb(40, 40, 60);
+            public Color FillColor { get; set; } = Color.FromArgb(60, 60, 200);
+            public Color ThumbColor { get; set; } = Color.FromArgb(255, 220, 0);
+
+            public StylishTrackBar()
             {
-                X = c;
-                Y = r;
-                CurrentDir = DesiredDir;
-                DesiredDir = Direction.None;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+                Height = 40;
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(Parent?.BackColor ?? Color.Black);
+
+                int pad = 14;
+                int trackY = Height / 2;
+                int trackH = 6;
+                int trackX = pad;
+                int trackW = Width - pad * 2;
+
+                // фон-дорожка
+                using (var trackBrush = new SolidBrush(TrackColor))
+                using (var trackPath = RoundedRect(trackX, trackY - trackH / 2, trackW, trackH, trackH / 2))
+                    g.FillPath(trackBrush, trackPath);
+
+                // заполнение до ползунка
+                double ratio = (double)(Value - Minimum) / Math.Max(1, Maximum - Minimum);
+                int fillW = (int)(trackW * ratio);
+                using (var fillBrush = new SolidBrush(FillColor))
+                using (var fillPath = RoundedRect(trackX, trackY - trackH / 2, Math.Max(trackH, fillW), trackH, trackH / 2))
+                    g.FillPath(fillBrush, fillPath);
+
+                // ползунок
+                int thumbSize = 20;
+                int thumbX = trackX + fillW - thumbSize / 2;
+                using (var thumbBrush = new SolidBrush(ThumbColor))
+                using (var thumbPen = new Pen(Color.Black, 2))
+                {
+                    g.FillEllipse(thumbBrush, thumbX, trackY - thumbSize / 2, thumbSize, thumbSize);
+                    g.DrawEllipse(thumbPen, thumbX, trackY - thumbSize / 2, thumbSize, thumbSize);
+                }
+
+                // метки (тики)
+                int ticks = TickFrequency > 0 ? (Maximum - Minimum) / TickFrequency : 5;
+                if (ticks > 0 && ticks <= 10)
+                {
+                    using var tickPen = new Pen(Color.FromArgb(80, 80, 100), 1);
+                    for (int i = 0; i <= ticks; i++)
+                    {
+                        int tx = trackX + (int)(trackW * (double)i / ticks);
+                        g.DrawLine(tickPen, tx, trackY + trackH / 2 + 3, tx, trackY + trackH / 2 + 7);
+                    }
+                }
+            }
+
+            private static System.Drawing.Drawing2D.GraphicsPath RoundedRect(float x, float y, float w, float h, float r)
+            {
+                var path = new System.Drawing.Drawing2D.GraphicsPath();
+                float d = r * 2;
+                path.AddArc(x, y, d, d, 180, 90);
+                path.AddArc(x + w - d, y, d, d, 270, 90);
+                path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+                path.AddArc(x, y + h - d, d, d, 90, 90);
+                path.CloseFigure();
+                return path;
             }
         }
+        private int AddSlider(Control parent, string label, int min, int max, int val, int x, int y, out TrackBar tb)
+        {
+            // подпись
+            parent.Controls.Add(new Label
+            {
+                Text = label,
+                ForeColor = Color.FromArgb(220, 220, 220),
+                Font = new Font("Segoe UI", 12),
+                AutoSize = true,
+                Location = new Point(x, y)
+            });
+            y += 26;
 
+            // стилизованный слайдер
+            var s = new StylishTrackBar
+            {
+                Minimum = min,
+                Maximum = max,
+                Value = val,
+                TickFrequency = Math.Max(1, (max - min) / 5),
+                Location = new Point(x, y),
+                Size = new Size(460, 44)          // шире и выше
+            };
+            parent.Controls.Add(s);
+
+            tb = s;
+            return y + 52;
+        }
+        /// <summary>Движение с прижатием к центру клетки.</summary>
         public void Move(Maze maze, double speed, double dt)
         {
+            if (CurrentDir == Direction.None && DesiredDir == Direction.None) return;
+
             double dist = speed * dt;
             if (dist <= 0) return;
 
-            var (dr, dc) = DirVec(CurrentDir);
+            // Если стоим (CurrentDir == None), но есть желание — пробуем тронуться
+            if (CurrentDir == Direction.None)
+            {
+                TryTurn(maze);
+                if (CurrentDir == Direction.None) return;
+            }
 
+            var (dr, dc) = DirVec(CurrentDir);
             int r = (int)Math.Round(Y);
             int c = (int)Math.Round(X);
 
+            // Если впереди стена — прижимаемся к центру, пробуем DesiredDir, и выходим
             if (!maze.IsWalkable(r + dr, c + dc, false))
             {
                 X = c;
                 Y = r;
-                return;
+
+                // Пробуем повернуть в желаемом направлении прямо сейчас
+                TryTurn(maze);
+
+                // Если и после этого не можем ехать — стоим
+                if (CurrentDir == Direction.None) return;
+                var (ndr, ndc) = DirVec(CurrentDir);
+                if (!maze.IsWalkable(r + ndr, c + ndc, false)) return;
+
+                // Двигаемся в новом направлении
+                dr = ndr; dc = ndc;
             }
 
             X += dc * dist;
@@ -338,28 +464,25 @@ namespace PacMan_Melnikov
 
             if (dr != 0) X = c;
             if (dc != 0) Y = r;
-
-            // Телепорт через туннель
-            if (X < -0.5) X += maze.Cols;
-            if (X > maze.Cols - 0.5) X -= maze.Cols;
         }
-
         public void Draw(Graphics g, float cell)
         {
             _phase += 0.25;
             double mouth = 15 + Math.Sin(_phase) * 15;
+
             float cx = (float)(X * cell + cell / 2);
             float cy = (float)(Y * cell + cell / 2);
             float R = cell * 0.36f;
 
+            Direction dir = CurrentDir != Direction.None ? CurrentDir : Facing;
             float baseAngle;
-            switch (CurrentDir)
+            switch (dir)
             {
                 case Direction.Right: baseAngle = 0; break;
                 case Direction.Down: baseAngle = 90; break;
                 case Direction.Left: baseAngle = 180; break;
                 case Direction.Up: baseAngle = 270; break;
-                default: baseAngle = 0; break;
+                default: baseAngle = 180; break;
             }
 
             using (var brush = new SolidBrush(Color.FromArgb(255, 220, 0)))
@@ -384,10 +507,9 @@ namespace PacMan_Melnikov
                 default: return (0, 0);
             }
         }
-    }
-    /// <summary>
-    /// Ghosts
-    /// </summary>
+    }    /// <summary>
+         /// Ghosts
+         /// </summary>
     public enum GhostType { Chaser, Ambusher, Wanderer }
 
     public static class GhostAI
@@ -462,6 +584,7 @@ namespace PacMan_Melnikov
 
         public void Move(Maze maze, double speed, double dt, (int r, int c) pacCell)
         {
+
             if (Eaten)
             {
                 var gs = maze.GhostStart;
@@ -565,6 +688,7 @@ namespace PacMan_Melnikov
     /// </summary>
     public sealed class GameEngine : IDisposable
     {
+        public bool PacMoving { get; set; } = false;
         public bool IsPaused { get; set; } = false;
         public bool EndlessMode { get; set; } = false;
         public const float Cell = 28f;
@@ -594,7 +718,29 @@ namespace PacMan_Melnikov
 
         public bool IsRunning => _isRunning;
 
-        public void SetDirection(Direction d) { if (_pac != null) _pac.DesiredDir = d; }
+        public void SetDirection(Direction d)
+        {
+            if (_pac == null || _maze == null) return;
+
+            _pac.DesiredDir = d;
+
+            int r = (int)Math.Round(_pac.Y);
+            int c = (int)Math.Round(_pac.X);
+            var (dr, dc) = PacMan.DirVec(d);
+
+            // Если прямо сейчас можно ехать — переключаемся мгновенно
+            if (_maze.IsWalkable(r + dr, c + dc, false))
+            {
+                _pac.CurrentDir = d;
+                _pac.Facing = d;
+            }
+        }
+        public void StopPac()
+        {
+            if (_pac == null) return;
+            _pac.CurrentDir = Direction.None;
+            _pac.DesiredDir = Direction.None;
+        }
 
         public void Start()
         {
@@ -677,14 +823,15 @@ namespace PacMan_Melnikov
             double now = Environment.TickCount / 1000.0;
             double dt = _lastTick == 0 ? 0.016 : Math.Min(0.05, now - _lastTick);
             _lastTick = now;
-
+            if (PacMoving)
+                _pac.Move(_maze, _settings.PacSpeed, dt);
             _pac.TryTurn(_maze);
             _pac.Move(_maze, _settings.PacSpeed, dt);
 
             int pr = (int)Math.Round(_pac.Y);
             int pc = (int)Math.Round(_pac.X);
 
-            if (Math.Abs(_pac.X - pc) < 0.25 && Math.Abs(_pac.Y - pr) < 0.25)
+            if (Math.Abs(_pac.X - pc) < 0.3 && Math.Abs(_pac.Y - pr) < 0.3)
             {
                 char ch = _maze.Grid[pr, pc];
                 if (ch == '.')
@@ -706,6 +853,11 @@ namespace PacMan_Melnikov
                         g.FrightenedTimeLeft = 7.0;
                     }
                 }
+            }
+            if (PacMoving)
+            {
+                _pac.TryTurn(_maze);
+                _pac.Move(_maze, _settings.PacSpeed, dt);
             }
 
             var pacCell = ((int)Math.Round(_pac.Y), (int)Math.Round(_pac.X));
@@ -816,6 +968,7 @@ namespace PacMan_Melnikov
     /// </summary>
     public class GameForm : Form
     {
+        private Direction _heldDir = Direction.None;
         private Panel _hud;
         private Panel _pauseOverlay;
         private Button _pauseResumeBtn, _pauseMenuBtn, _pauseExitBtn;
@@ -849,6 +1002,8 @@ namespace PacMan_Melnikov
             FormBorderStyle = FormBorderStyle.None;
             WindowState = FormWindowState.Maximized;
             KeyPreview = true;
+            KeyDown += GameForm_KeyDown;
+            KeyUp += GameForm_KeyUp;
             try
             {
                 var icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PacMan.ico");
@@ -879,9 +1034,6 @@ namespace PacMan_Melnikov
             _timer = new System.Windows.Forms.Timer { Interval = 16 };
             _timer.Tick += (s, e) => _engine.Tick();
             _timer.Start();
-
-            KeyDown += GameForm_KeyDown;
-
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -946,9 +1098,9 @@ namespace PacMan_Melnikov
             {
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Width = 340,
+                Width = 480,                                  // было 340
                 BackColor = Color.Transparent,
-                Anchor = AnchorStyles.None          
+                Anchor = AnchorStyles.None
             };
             center.Controls.Add(stack, 0, 0);
 
@@ -956,10 +1108,10 @@ namespace PacMan_Melnikov
             {
                 Text = "PAC-MAN",
                 ForeColor = Color.Yellow,
-                Font = new Font("Segoe UI", 34, FontStyle.Bold),
+                Font = new Font("Segoe UI", 48, FontStyle.Bold),   // было 34
                 AutoSize = false,
                 TextAlign = ContentAlignment.MiddleCenter,
-                Size = new Size(340, 60),
+                Size = new Size(480, 80),
                 Location = new Point(0, 0)
             };
             stack.Controls.Add(_overlayTitle);
@@ -968,15 +1120,15 @@ namespace PacMan_Melnikov
             {
                 Text = "Стрелки / WASD — движение",
                 ForeColor = Color.FromArgb(220, 220, 220),
-                Font = new Font("Segoe UI", 12),
+                Font = new Font("Segoe UI", 14),                   // было 12
                 AutoSize = false,
                 TextAlign = ContentAlignment.MiddleCenter,
-                Size = new Size(340, 40),
-                Location = new Point(0, 65)
+                Size = new Size(480, 40),
+                Location = new Point(0, 90)
             };
             stack.Controls.Add(_overlayHint);
 
-            y = 115;
+            y = 150;
             y = AddSlider(stack, "Скорость Пакмана", 3, 10, 6, 0, y, out _pacSpeed);
             y = AddSlider(stack, "Скорость призраков", 2, 9, 5, 0, y, out _ghostSpeed);
             y = AddSlider(stack, "Громкость музыки", 0, 10, 5, 0, y, out _volume);
@@ -986,18 +1138,18 @@ namespace PacMan_Melnikov
             {
                 Text = "Режим:",
                 ForeColor = Color.FromArgb(220, 220, 220),
-                Font = new Font("Segoe UI", 10),
+                Font = new Font("Segoe UI", 12),
                 AutoSize = true,
                 Location = new Point(0, y)
             });
-            y += 24;
+            y += 28;
 
             var campaignBtn = new Button
             {
                 Text = "5 уровней",
-                Size = new Size(165, 36),
+                Size = new Size(235, 48),
                 Location = new Point(0, y),
-                Font = new Font("Segoe UI", 10, FontStyle.Bold),
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
                 BackColor = Color.FromArgb(50, 50, 80),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat
@@ -1008,24 +1160,23 @@ namespace PacMan_Melnikov
             var endlessBtn = new Button
             {
                 Text = "Бесконечный",
-                Size = new Size(165, 36),
-                Location = new Point(175, y),
-                Font = new Font("Segoe UI", 10, FontStyle.Bold),
+                Size = new Size(235, 48),
+                Location = new Point(245, y),
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
                 BackColor = Color.FromArgb(50, 50, 80),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat
             };
             endlessBtn.Click += (s, e) => { _engine.EndlessMode = true; StartGame(); };
             stack.Controls.Add(endlessBtn);
-
-            y += 48;
+            y += 60;
 
             _startBtn = new Button
             {
                 Text = "НАЧАТЬ ИГРУ",
-                Size = new Size(340, 40),
+                Size = new Size(480, 52),
                 Location = new Point(0, y),
-                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                Font = new Font("Segoe UI", 14, FontStyle.Bold),
                 BackColor = Color.FromArgb(25, 25, 166),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
@@ -1033,15 +1184,14 @@ namespace PacMan_Melnikov
             };
             _startBtn.Click += StartClick;
             stack.Controls.Add(_startBtn);
-
-            y += 48;
+            y += 60;
 
             _restartBtn = new Button
             {
                 Text = "ЗАНОВО",
-                Size = new Size(340, 40),
+                Size = new Size(480, 52),
                 Location = new Point(0, y),
-                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                Font = new Font("Segoe UI", 14, FontStyle.Bold),
                 BackColor = Color.FromArgb(25, 25, 166),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
@@ -1049,23 +1199,21 @@ namespace PacMan_Melnikov
             };
             _restartBtn.Click += StartClick;
             stack.Controls.Add(_restartBtn);
-
-            y += 48;
+            y += 60;
 
             var exitBtn = new Button
             {
                 Text = "ВЫХОД",
-                Size = new Size(340, 40),
+                Size = new Size(480, 52),
                 Location = new Point(0, y),
-                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                Font = new Font("Segoe UI", 14, FontStyle.Bold),
                 BackColor = Color.FromArgb(120, 20, 20),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat
             };
             exitBtn.Click += (s, e) => Close();
             stack.Controls.Add(exitBtn);
-
-            y += 48;
+            y += 60;
 
             stack.Height = y;
             _pauseOverlay = new Panel
@@ -1317,13 +1465,8 @@ namespace PacMan_Melnikov
             if (e.KeyCode == Keys.Escape)
             {
                 e.Handled = true;
-
                 if (_overlay.Visible) return;
-
-                if (_engine != null && _engine.IsRunning)
-                {
-                    TogglePause();
-                }
+                if (_engine != null && _engine.IsRunning) TogglePause();
                 return;
             }
 
@@ -1335,6 +1478,19 @@ namespace PacMan_Melnikov
                 case Keys.Right: case Keys.D: _engine.SetDirection(Direction.Right); e.Handled = true; break;
                 case Keys.Up: case Keys.W: _engine.SetDirection(Direction.Up); e.Handled = true; break;
                 case Keys.Down: case Keys.S: _engine.SetDirection(Direction.Down); e.Handled = true; break;
+            }
+        }
+
+        private void GameForm_KeyUp(object sender, KeyEventArgs e)
+        {
+            if (_engine == null) return;
+
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.A ||
+                e.KeyCode == Keys.Right || e.KeyCode == Keys.D ||
+                e.KeyCode == Keys.Up || e.KeyCode == Keys.W ||
+                e.KeyCode == Keys.Down || e.KeyCode == Keys.S)
+            {
+                _engine.StopPac();
             }
         }
     }
