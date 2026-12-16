@@ -565,6 +565,7 @@ namespace PacMan_Melnikov
     /// </summary>
     public sealed class GameEngine : IDisposable
     {
+        public bool IsPaused { get; set; } = false;
         public bool EndlessMode { get; set; } = false;
         public const float Cell = 28f;
         public const int WorldW = 580;
@@ -605,6 +606,25 @@ namespace PacMan_Melnikov
             _lastTick = Environment.TickCount / 1000.0;
             Sound.StartMusic();
             GameStarted?.Invoke();
+        }
+        public void Pause()
+        {
+            IsPaused = true;
+            Sound.StopMusic();
+        }
+
+        public void Resume()
+        {
+            IsPaused = false;
+            Sound.StartMusic();
+            _lastTick = Environment.TickCount / 1000.0; 
+        }
+
+        public void StopGame()
+        {
+            _isRunning = false;
+            IsPaused = false;
+            Sound.StopMusic();
         }
 
         private void LoadLevel(int idx)
@@ -650,7 +670,7 @@ namespace PacMan_Melnikov
         public void Tick()
         {
 
-            if (!_isRunning) return;
+            if (!_isRunning || IsPaused) return;
             if (_maze == null || _pac == null) return;
 
             double now = Environment.TickCount / 1000.0;
@@ -795,6 +815,8 @@ namespace PacMan_Melnikov
     /// </summary>
     public class GameForm : Form
     {
+        private Panel _pauseOverlay;
+        private Button _pauseResumeBtn, _pauseMenuBtn, _pauseExitBtn;
         private const int CanvasW = 580;
         private const int CanvasH = 640;
         private const int HudW = 60;
@@ -1029,6 +1051,84 @@ namespace PacMan_Melnikov
             y += 48;
 
             stack.Height = y;
+            _pauseOverlay = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(200, 0, 0, 0),
+                Visible = false
+            };
+            Controls.Add(_pauseOverlay);
+            _pauseOverlay.BringToFront();
+
+            var pauseCenter = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 1,
+                BackColor = Color.Transparent
+            };
+            pauseCenter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            pauseCenter.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            _pauseOverlay.Controls.Add(pauseCenter);
+
+            var pauseStack = new Panel
+            {
+                Width = 340,
+                Height = 240,
+                BackColor = Color.Transparent,
+                Anchor = AnchorStyles.None
+            };
+            pauseCenter.Controls.Add(pauseStack, 0, 0);
+
+            pauseStack.Controls.Add(new Label
+            {
+                Text = "ПАУЗА",
+                ForeColor = Color.Yellow,
+                Font = new Font("Segoe UI", 28, FontStyle.Bold),
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Size = new Size(340, 60),
+                Location = new Point(0, 0)
+            });
+
+            _pauseResumeBtn = new Button
+            {
+                Text = "ПРОДОЛЖИТЬ",
+                Size = new Size(340, 40),
+                Location = new Point(0, 70),
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                BackColor = Color.FromArgb(25, 25, 166),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat
+            };
+            _pauseResumeBtn.Click += (s, e) => TogglePause();
+            pauseStack.Controls.Add(_pauseResumeBtn);
+
+            _pauseMenuBtn = new Button
+            {
+                Text = "В МЕНЮ",
+                Size = new Size(340, 40),
+                Location = new Point(0, 118),
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                BackColor = Color.FromArgb(50, 50, 80),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat
+            };
+            _pauseMenuBtn.Click += (s, e) => ReturnToMenu();
+            pauseStack.Controls.Add(_pauseMenuBtn);
+
+            _pauseExitBtn = new Button
+            {
+                Text = "ВЫХОД",
+                Size = new Size(340, 40),
+                Location = new Point(0, 166),
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                BackColor = Color.FromArgb(120, 20, 20),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat
+            };
+            _pauseExitBtn.Click += (s, e) => Close();
+            pauseStack.Controls.Add(_pauseExitBtn);
         }
 
         private Label MakeLabel(string t, int x, int y) => new Label
@@ -1075,6 +1175,43 @@ namespace PacMan_Melnikov
         }
 
         private void StartClick(object sender, EventArgs e) => StartGame();
+        private void TogglePause()
+        {
+            if (_engine == null || !_engine.IsRunning) return;
+
+            if (!_engine.IsPaused)
+            {
+                _engine.Pause();
+                _pauseOverlay.Visible = true;
+                _pauseOverlay.BringToFront();
+            }
+            else
+            {
+                _engine.Resume();
+                _pauseOverlay.Visible = false;
+            }
+
+            ActiveControl = null;
+            Focus();
+        }
+
+        private void ReturnToMenu()
+        {
+            if (_engine == null) return;
+
+            _engine.Resume();
+            _engine.StopGame();
+
+            _pauseOverlay.Visible = false;
+            _overlay.Visible = true;
+            _overlay.BringToFront();
+
+            _startBtn.Visible = false;
+            _restartBtn.Visible = false;
+
+            ActiveControl = null;
+            Focus();
+        }
         private void StartGame()
         {
             GameSettings.Instance.PacSpeed = _pacSpeed.Value;
@@ -1091,6 +1228,7 @@ namespace PacMan_Melnikov
         }
         private void OnGameOver(int score)
         {
+            _pauseOverlay.Visible = false;
             _overlayTitle.Text = "ИГРА ОКОНЧЕНА";
             _overlayHint.Text = $"Счёт: {score}\nНажмите «Заново»";
             _overlay.Visible = true;
@@ -1101,6 +1239,7 @@ namespace PacMan_Melnikov
 
         private void OnGameWon(int score)
         {
+            _pauseOverlay.Visible = false;
             _overlayTitle.Text = "ПОБЕДА!";
             _overlayHint.Text = $"Все уровни пройдены!\n Ваш счёт: {score}";
             _overlay.Visible = true;
@@ -1140,8 +1279,20 @@ namespace PacMan_Melnikov
 
         private void GameForm_KeyDown(object sender, KeyEventArgs e)
         {
+            if (e.KeyCode == Keys.Escape)
+            {
+                e.Handled = true;
 
-            if (_engine == null || !_engine.IsRunning) return;
+                if (_overlay.Visible) return;
+
+                if (_engine != null && _engine.IsRunning)
+                {
+                    TogglePause();
+                }
+                return;
+            }
+
+            if (_engine == null || !_engine.IsRunning || _engine.IsPaused) return;
 
             switch (e.KeyCode)
             {
@@ -1149,12 +1300,7 @@ namespace PacMan_Melnikov
                 case Keys.Right: case Keys.D: _engine.SetDirection(Direction.Right); e.Handled = true; break;
                 case Keys.Up: case Keys.W: _engine.SetDirection(Direction.Up); e.Handled = true; break;
                 case Keys.Down: case Keys.S: _engine.SetDirection(Direction.Down); e.Handled = true; break;
-                case Keys.Escape:
-                    Close();
-                    e.Handled = true;
-                    break;
             }
-
         }
     }
 }
