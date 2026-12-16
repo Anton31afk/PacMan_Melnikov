@@ -634,10 +634,13 @@ namespace PacMan_Melnikov
             _powerPulse = 0;
 
             string[] rows;
-            if (EndlessMode) rows = MazeGenerator.Generate(21, 19);
+            if (EndlessMode)
+            {
+                rows = MazeGenerator.Generate(43, 39);   // 42 строки × 38 столбцов (в 2 раза больше)
+            }
             else if (idx < Levels.All.Length)
             {
-                rows = Levels.All[idx];
+                rows = Levels.All[idx];                  // 21×19 из txt
             }
             else
             {
@@ -1281,12 +1284,13 @@ namespace PacMan_Melnikov
             float worldW = _engine.WorldW;
             float worldH = _engine.WorldH;
 
+            // Учитываем HUD справа
             float hudW = _hud != null && _hud.Visible ? _hud.Width : 0f;
             float availW = _canvas.ClientSize.Width - hudW;
             float availH = _canvas.ClientSize.Height;
             if (availW <= 0 || availH <= 0) return;
 
-
+            // Одинаково для 5 уровней и бесконечного: вписываем всю карту целиком
             float sx = availW / worldW;
             float sy = availH / worldH;
             float s = Math.Min(sx, sy);
