@@ -86,6 +86,7 @@ namespace PacMan_Melnikov
                 "#.................#",
                 "###################"
             });
+                // Если ошибка при чтении файл или его нету создается карта готовая
             }
 
             return result.ToArray();
@@ -117,7 +118,6 @@ namespace PacMan_Melnikov
             g[midR, midC] = 'G';
             g[midR, midC - 1] = 'G';
             g[midR, midC + 1] = 'G';
-            g[midR - 1, midC] = '-';
 
             int pacR = rows - 2;
             int pacC = (cols / 2) | 1;
@@ -528,7 +528,6 @@ namespace PacMan_Melnikov
                 g.FillPie(b, cx - r, cy - r, r * 2, r * 2, 180, 180);
                 g.DrawPie(p, cx - r, cy - r, r * 2, r * 2, 180, 180);
                 g.FillRectangle(b, cx - r, cy, r * 2, r * 0.7f);
-                // юбочка-зигзаг
                 float w = r * 2f / 3f;
                 for (int i = 0; i < 3; i++)
                 {
@@ -568,9 +567,10 @@ namespace PacMan_Melnikov
         public bool IsPaused { get; set; } = false;
         public bool EndlessMode { get; set; } = false;
         public const float Cell = 28f;
-        public const int WorldW = 580;
-        public const int WorldH = 640;
-
+        public double PacX => _pac?.X ?? 0;
+        public double PacY => _pac?.Y ?? 0;
+        public int WorldW => (_maze != null ? _maze.Cols : 19) * (int)Cell;
+        public int WorldH => (_maze != null ? _maze.Rows : 21) * (int)Cell;
         private readonly GameSettings _settings = GameSettings.Instance;
         public SoundManager Sound { get; } = new();
 
@@ -633,10 +633,7 @@ namespace PacMan_Melnikov
             _powerPulse = 0;
 
             string[] rows;
-            if (EndlessMode)
-            {
-                rows = MazeGenerator.Generate(21, 19);
-            }
+            if (EndlessMode) rows = MazeGenerator.Generate(21, 19);
             else if (idx < Levels.All.Length)
             {
                 rows = Levels.All[idx];
@@ -815,6 +812,7 @@ namespace PacMan_Melnikov
     /// </summary>
     public class GameForm : Form
     {
+        private Panel _hud;
         private Panel _pauseOverlay;
         private Button _pauseResumeBtn, _pauseMenuBtn, _pauseExitBtn;
         private const int CanvasW = 580;
@@ -879,32 +877,38 @@ namespace PacMan_Melnikov
 
         private void BuildUi()
         {
-            _canvas = new BufferedPanel
-            {
-                Dock = DockStyle.Fill,
-                BackColor = Color.Black
-            };
+            _canvas = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Color.Black };
             _canvas.Paint += Canvas_Paint;
             Controls.Add(_canvas);
-            _bg = _bgContext.Allocate(_canvas.CreateGraphics(), _canvas.ClientRectangle);
 
-            var hud = new Panel
+            _hud = new Panel
             {
-                Location = new Point(CanvasW, 0),
-                Size = new Size(HudW, CanvasH),
-                BackColor = Color.Black
+                Dock = DockStyle.Right,
+                Width = HudW,
+                BackColor = Color.FromArgb(180, 0, 0, 0)
             };
-            Controls.Add(hud);
+            Controls.Add(_hud);
+            _hud.BringToFront();
+
+
+            _hud = new Panel
+            {
+                Dock = DockStyle.Right,
+                Width = HudW,                 
+                BackColor = Color.FromArgb(180, 0, 0, 0)  
+            };
+            Controls.Add(_hud);
+            _hud.BringToFront();
 
             int y = 12;
-            hud.Controls.Add(MakeLabel("СЧЁТ", 6, y)); y += 16;
-            _scoreValue = MakeValue("0", 6, y); hud.Controls.Add(_scoreValue); y += 38;
+            _hud.Controls.Add(MakeLabel("СЧЁТ", 6, y)); y += 16;
+            _scoreValue = MakeValue("0", 6, y); _hud.Controls.Add(_scoreValue); y += 38;
 
-            hud.Controls.Add(MakeLabel("ЖИЗНИ", 6, y)); y += 16;
-            _livesValue = MakeValue("3", 6, y); hud.Controls.Add(_livesValue); y += 38;
+            _hud.Controls.Add(MakeLabel("ЖИЗНИ", 6, y)); y += 16;
+            _livesValue = MakeValue("3", 6, y); _hud.Controls.Add(_livesValue); y += 38;
 
-            hud.Controls.Add(MakeLabel("УРОВЕНЬ", 6, y)); y += 16;
-            _levelValue = MakeValue("1", 6, y); hud.Controls.Add(_levelValue);
+            _hud.Controls.Add(MakeLabel("УРОВЕНЬ", 6, y)); y += 16;
+            _levelValue = MakeValue("1", 6, y); _hud.Controls.Add(_levelValue);
 
             _overlay = new Panel
             {
@@ -1197,6 +1201,7 @@ namespace PacMan_Melnikov
 
         private void ReturnToMenu()
         {
+            _hud.Visible = true;
             if (_engine == null) return;
 
             _engine.Resume();
@@ -1208,6 +1213,10 @@ namespace PacMan_Melnikov
 
             _startBtn.Visible = false;
             _restartBtn.Visible = false;
+
+            _scoreValue.Text = "0";
+            _livesValue.Text = "3";
+            _levelValue.Text = "1";
 
             ActiveControl = null;
             Focus();
@@ -1225,9 +1234,12 @@ namespace PacMan_Melnikov
 
             ActiveControl = null;
             Focus();
+
         }
         private void OnGameOver(int score)
         {
+            _hud.Visible = true;   // показать HUD с итоговым счётом
+            _pauseOverlay.Visible = false;
             _pauseOverlay.Visible = false;
             _overlayTitle.Text = "ИГРА ОКОНЧЕНА";
             _overlayHint.Text = $"Счёт: {score}\nНажмите «Заново»";
@@ -1251,30 +1263,35 @@ namespace PacMan_Melnikov
         private void Canvas_Paint(object sender, PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.ResetTransform();                 
+            g.ResetTransform();
             g.Clear(Color.Black);
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
 
             if (_engine == null) return;
             if (_canvas.ClientSize.Width <= 0 || _canvas.ClientSize.Height <= 0) return;
 
-            float worldW = GameEngine.WorldW;   // 580
-            float worldH = GameEngine.WorldH;   // 640
+            float worldW = _engine.WorldW;
+            float worldH = _engine.WorldH;
 
-            float sx = _canvas.ClientSize.Width / worldW;
-            float sy = _canvas.ClientSize.Height / worldH;
-            float s = Math.Min(sx, sy);        
+            float hudW = _hud != null && _hud.Visible ? _hud.Width : 0f;
+            float availW = _canvas.ClientSize.Width - hudW;
+            float availH = _canvas.ClientSize.Height;
+            if (availW <= 0 || availH <= 0) return;
 
-            float ox = (_canvas.ClientSize.Width - worldW * s) / 2f;
-            float oy = (_canvas.ClientSize.Height - worldH * s) / 2f;
 
-            
+            float sx = availW / worldW;
+            float sy = availH / worldH;
+            float s = Math.Min(sx, sy);
+
+            float ox = (availW - worldW * s) / 2f;
+            float oy = (availH - worldH * s) / 2f;
+
             g.TranslateTransform(ox, oy);
             g.ScaleTransform(s, s);
 
             _engine.Draw(g);
 
-            g.ResetTransform();                 
+            g.ResetTransform();
         }
 
         private void GameForm_KeyDown(object sender, KeyEventArgs e)
