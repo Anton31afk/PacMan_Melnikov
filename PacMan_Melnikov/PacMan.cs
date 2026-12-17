@@ -3,14 +3,11 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
-using System.Media;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace PacMan_Melnikov
 {
-    /// <summary>
-    /// Settings
-    /// </summary>
     public enum Direction { None, Up, Down, Left, Right }
 
     public sealed class GameSettings
@@ -21,9 +18,6 @@ namespace PacMan_Melnikov
         public double MusicVolume { get; set; } = 0.6;
     }
 
-    /// <summary>
-    /// Levels
-    /// </summary>
     public static class Levels
     {
         private static string[][] _all;
@@ -92,9 +86,6 @@ namespace PacMan_Melnikov
         }
     }
 
-    /// <summary>
-    /// Генератор лабиринта
-    /// </summary>
     public static class MazeGenerator
     {
         private static readonly Random _rng = new Random();
@@ -130,7 +121,6 @@ namespace PacMan_Melnikov
             PlacePower(g, rows - 2, 1);
             PlacePower(g, rows - 2, cols - 2);
 
-            // Дополнительные усилители, вишенки и сердца
             PlaceRandomPickup(g, rows, cols, 'o', rng, 2);
             PlaceRandomPickup(g, rows, cols, 'C', rng, 2);
             PlaceRandomPickup(g, rows, cols, 'H', rng, 2);
@@ -192,9 +182,6 @@ namespace PacMan_Melnikov
         }
     }
 
-    /// <summary>
-    /// Maze
-    /// </summary>
     public sealed class Maze
     {
         public int Rows { get; }
@@ -227,7 +214,6 @@ namespace PacMan_Melnikov
                 }
             if (GhostStarts.Count > 0) GhostStart = GhostStarts[0];
 
-            // Если в txt-уровне не хватает усилителей/вишенок/сердец — добавляем
             EnsureExtraPickups();
         }
 
@@ -289,53 +275,145 @@ namespace PacMan_Melnikov
     }
 
     /// <summary>
-    /// Voice
+    /// Звук через MCI (winmm.dll) — нативно, надёжно, без WPF/SoundPlayer.
     /// </summary>
     public sealed class SoundManager : IDisposable
     {
-        private readonly SoundPlayer _music;
-        private readonly SoundPlayer _siren;
-        private readonly SoundPlayer _eat;
-        private readonly SoundPlayer _power;
-        private readonly SoundPlayer _win;
-        private readonly SoundPlayer _lose;
+        [DllImport("winmm.dll", CharSet = CharSet.Auto)]
+        private static extern int mciSendString(string lpstrCommand, string lpstrReturnString, int uReturnLength, IntPtr hwndCallback);
+
+        private const string MusicAlias = "pm_music";
+        private const string SirenAlias = "pm_siren";
+        private const string EatAlias = "pm_eat";
+        private const string GhostAlias = "pm_ghost";
+        private const string WinAlias = "pm_win";
+        private const string LoseAlias = "pm_lose";
+        private const string DeathAlias = "pm_death";
+
+        private bool _musicLoaded;
+        private bool _sirenPlaying;
+        private DateTime _lastEat = DateTime.MinValue;
 
         public SoundManager()
         {
-            var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets");
-            string P(string f) => Path.Combine(dir, f);
-            _music = LoadIfExists(P("music.wav"));
-            _siren = LoadIfExists(P("siren.wav"));
-            _eat = LoadIfExists(P("eat.wav"));
-            _power = LoadIfExists(P("power.wav"));
-            _win = LoadIfExists(P("win.wav"));
-            _lose = LoadIfExists(P("lose.wav"));
+            OpenAlias(MusicAlias, "PacMan-main-menu-song");
+            OpenAlias(SirenAlias, "PacMan-sirene");
+            OpenAlias(EatAlias, "PacMan-eat-fruits");
+            OpenAlias(GhostAlias, "PacMan-eat-ghost");
+            OpenAlias(WinAlias, "PacMan-score-or-end-game");
+            OpenAlias(LoseAlias, "PacMan-game-over");
+            OpenAlias(DeathAlias, "PacMan-death");
+
+            SetMusicVolume(GameSettings.Instance.MusicVolume);
         }
 
-        private SoundPlayer LoadIfExists(string p)
+        private void OpenAlias(string alias, string baseName)
         {
-            if (!File.Exists(p)) return null;
-            try { return new SoundPlayer(p); } catch { return null; }
+            var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets");
+            string path = null;
+            foreach (var ext in new[] { ".wav", ".mp3" })
+            {
+                var p = Path.Combine(dir, baseName + ext);
+                if (File.Exists(p)) { path = p; break; }
+            }
+            if (path == null) return;
+
+            try
+            {
+                int res = mciSendString($"open \"{path}\" alias {alias}", null, 0, IntPtr.Zero);
+                if (res != 0)
+                    res = mciSendString($"open \"{path}\" type mpegvideo alias {alias}", null, 0, IntPtr.Zero);
+                if (alias == MusicAlias && res == 0) _musicLoaded = true;
+            }
+            catch { }
         }
 
-        public void StartMusic() { try { _music?.PlayLooping(); } catch { } }
-        public void StopMusic() { try { _music?.Stop(); } catch { } }
-        public void StartSiren() { try { _siren?.PlayLooping(); } catch { } }
-        public void StopSiren() { try { _siren?.Stop(); } catch { } }
-        public void SetMusicVolume(double v) { }
+        private void PlayOnce(string alias)
+        {
+            try
+            {
+                mciSendString($"stop {alias}", null, 0, IntPtr.Zero);
+                mciSendString($"seek {alias} to start", null, 0, IntPtr.Zero);
+                mciSendString($"play {alias}", null, 0, IntPtr.Zero);
+            }
+            catch { }
+        }
 
-        private void Sfx(SoundPlayer sp) { try { sp?.Play(); } catch { } }
-        public void Eat() => Sfx(_eat);
-        public void Power() => Sfx(_power);
-        public void Win() => Sfx(_win);
-        public void Lose() => Sfx(_lose);
+        public void StartMusic()
+        {
+            if (!_musicLoaded) return;
+            try
+            {
+                mciSendString($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
+                mciSendString($"play {MusicAlias} repeat", null, 0, IntPtr.Zero);
+            }
+            catch { }
+        }
 
-        public void Dispose() { StopMusic(); StopSiren(); }
+        public void StopMusic()
+        {
+            try { mciSendString($"stop {MusicAlias}", null, 0, IntPtr.Zero); } catch { }
+        }
+
+        public void StartSiren()
+        {
+            if (_sirenPlaying) return;
+            try
+            {
+                int res = mciSendString($"play {SirenAlias} repeat", null, 0, IntPtr.Zero);
+                if (res == 0) _sirenPlaying = true;
+            }
+            catch { }
+        }
+
+        public void StopSiren()
+        {
+            if (!_sirenPlaying) return;
+            try
+            {
+                mciSendString($"stop {SirenAlias}", null, 0, IntPtr.Zero);
+                _sirenPlaying = false;
+            }
+            catch { }
+        }
+
+        public void SetMusicVolume(double v)
+        {
+            try
+            {
+                int vol = (int)Math.Round(Math.Max(0, Math.Min(1, v)) * 1000.0);
+                mciSendString($"setaudio {MusicAlias} volume to {vol}", null, 0, IntPtr.Zero);
+            }
+            catch { }
+        }
+
+        public void Eat()
+        {
+            var now = DateTime.Now;
+            if ((now - _lastEat).TotalMilliseconds < 60) return;
+            _lastEat = now;
+            PlayOnce(EatAlias);
+        }
+
+        public void EatGhost() => PlayOnce(GhostAlias);
+        public void Win() => PlayOnce(WinAlias);
+        public void Lose() => PlayOnce(LoseAlias);
+        public void Death() => PlayOnce(DeathAlias);
+
+        public void Dispose()
+        {
+            foreach (var a in new[] { MusicAlias, SirenAlias, EatAlias, GhostAlias, WinAlias, LoseAlias, DeathAlias })
+            {
+                try
+                {
+                    mciSendString($"stop {a}", null, 0, IntPtr.Zero);
+                    mciSendString($"close {a}", null, 0, IntPtr.Zero);
+                }
+                catch { }
+            }
+        }
     }
 
-    /// <summary>
-    /// Кастомный слайдер в стиле игры
-    /// </summary>
     public class StylishTrackBar : TrackBar
     {
         public Color TrackColor { get; set; } = Color.FromArgb(40, 40, 60);
@@ -476,9 +554,6 @@ namespace PacMan_Melnikov
         }
     }
 
-    /// <summary>
-    /// PacMan
-    /// </summary>
     public sealed class PacMan
     {
         public double X { get; set; }
@@ -599,9 +674,6 @@ namespace PacMan_Melnikov
         }
     }
 
-    /// <summary>
-    /// Ghosts
-    /// </summary>
     public enum GhostType { Chaser, Ambusher, Wanderer }
 
     public static class GhostAI
@@ -775,9 +847,6 @@ namespace PacMan_Melnikov
         }
     }
 
-    /// <summary>
-    /// Engine
-    /// </summary>
     public sealed class GameEngine : IDisposable
     {
         public bool IsPaused { get; set; } = false;
@@ -799,8 +868,7 @@ namespace PacMan_Melnikov
         private double _lastTick;
         private bool _isRunning;
 
-        // Бонусы
-        private double _speedBoostTimeLeft = 0; // вишенка: ускорение Пакмана x1.5 на 5 сек
+        private double _speedBoostTimeLeft = 0;
 
         public event Action<int> ScoreChanged;
         public event Action<int> LivesChanged;
@@ -847,13 +915,29 @@ namespace PacMan_Melnikov
             LoadLevel(_levelIndex);
             _isRunning = true;
             _lastTick = Environment.TickCount / 1000.0;
-            Sound.StartMusic();
             GameStarted?.Invoke();
         }
 
-        public void Pause() { IsPaused = true; Sound.StopMusic(); }
-        public void Resume() { IsPaused = false; Sound.StartMusic(); _lastTick = Environment.TickCount / 1000.0; }
-        public void StopGame() { _isRunning = false; IsPaused = false; Sound.StopMusic(); }
+        public void Pause()
+        {
+            IsPaused = true;
+            Sound.StopMusic();
+            Sound.StopSiren();
+        }
+
+        public void Resume()
+        {
+            IsPaused = false;
+            _lastTick = Environment.TickCount / 1000.0;
+        }
+
+        public void StopGame()
+        {
+            _isRunning = false;
+            IsPaused = false;
+            Sound.StopMusic();
+            Sound.StopSiren();
+        }
 
         private void LoadLevel(int idx)
         {
@@ -926,7 +1010,7 @@ namespace PacMan_Melnikov
                     _maze.RemovePellet(pr, pc);
                     _score += 50;
                     ScoreChanged?.Invoke(_score);
-                    Sound.Power();
+                    Sound.Eat();
                     foreach (var g in _ghosts)
                     {
                         g.Frightened = true;
@@ -948,7 +1032,7 @@ namespace PacMan_Melnikov
                     _lives++;
                     LivesChanged?.Invoke(_lives);
                     ScoreChanged?.Invoke(_score);
-                    Sound.Power();
+                    Sound.Eat();
                 }
             }
 
@@ -969,16 +1053,25 @@ namespace PacMan_Melnikov
                         g.Eaten = true;
                         _score += 200;
                         ScoreChanged?.Invoke(_score);
+                        Sound.EatGhost();
                     }
                     else if (!g.Eaten)
                     {
                         _lives--;
                         LivesChanged?.Invoke(_lives);
-                        Sound.Lose();
-
                         _speedBoostTimeLeft = 0;
 
-                        if (_lives <= 0) { EndGame(); return; }
+                        if (_lives <= 0)
+                        {
+                            Sound.Lose();
+                            EndGame();
+                            return;
+                        }
+                        else
+                        {
+                            Sound.Death();
+                        }
+
                         _pac.Reset(_maze.PacStart.c, _maze.PacStart.r);
                         foreach (var gg in _ghosts)
                         {
@@ -998,12 +1091,26 @@ namespace PacMan_Melnikov
                 if (!EndlessMode && _levelIndex >= Levels.All.Length)
                 {
                     _isRunning = false;
-                    Sound.StopMusic();
+                    Sound.StopSiren();
                     Sound.Win();
                     GameWon?.Invoke(_score);
                     return;
                 }
             }
+
+            bool anyNear = false;
+            foreach (var g in _ghosts)
+            {
+                if (!g.Eaten && !g.Frightened &&
+                    Math.Abs(g.X - _pac.X) + Math.Abs(g.Y - _pac.Y) < 6)
+                {
+                    anyNear = true;
+                    break;
+                }
+            }
+
+            if (anyNear) Sound.StartSiren();
+            else Sound.StopSiren();
 
             RepaintRequested?.Invoke();
         }
@@ -1012,7 +1119,7 @@ namespace PacMan_Melnikov
         {
             _isRunning = false;
             Sound.StopMusic();
-            Sound.Lose();
+            Sound.StopSiren();
             GameOver?.Invoke(_score);
         }
 
@@ -1052,7 +1159,6 @@ namespace PacMan_Melnikov
             foreach (var (r, c) in _maze.PowerPellets)
                 g.FillEllipse(dotBrush, c * Cell + Cell / 2 - powerSize / 2, r * Cell + Cell / 2 - powerSize / 2, powerSize, powerSize);
 
-            // Вишенки
             using (var cherryBrush = new SolidBrush(Color.FromArgb(220, 20, 60)))
             using (var stemPen = new Pen(Color.FromArgb(60, 160, 60), 2))
             {
@@ -1068,7 +1174,6 @@ namespace PacMan_Melnikov
                 }
             }
 
-            // Сердца
             using (var heartBrush = new SolidBrush(Color.FromArgb(255, 60, 90)))
             {
                 foreach (var (r, c) in _maze.Hearts)
@@ -1077,19 +1182,18 @@ namespace PacMan_Melnikov
                     float cy = r * Cell + Cell / 2f;
                     float rad = Cell * 0.17f;
 
-                    // Два полукруга сверху (слева и справа от центра)
                     g.FillEllipse(heartBrush, cx - rad * 1.6f, cy - rad * 0.9f, rad * 1.6f, rad * 1.6f);
                     g.FillEllipse(heartBrush, cx + rad * 0.0f, cy - rad * 0.9f, rad * 1.6f, rad * 1.6f);
 
-                    // Треугольник снизу (остриё направлено вниз по центру)
                     g.FillPolygon(heartBrush, new PointF[]
                     {
-            new PointF(cx - rad * 1.6f, cy + rad * 0.05f),
-            new PointF(cx + rad * 1.6f, cy + rad * 0.05f),
-            new PointF(cx,             cy + rad * 1.9f)
+                        new PointF(cx - rad * 1.6f, cy + rad * 0.05f),
+                        new PointF(cx + rad * 1.6f, cy + rad * 0.05f),
+                        new PointF(cx,             cy + rad * 1.9f)
                     });
                 }
             }
+
             foreach (var gh in _ghosts) gh.Draw(g, Cell);
             _pac.Draw(g, Cell);
         }
@@ -1097,9 +1201,6 @@ namespace PacMan_Melnikov
         public void Dispose() { Sound.Dispose(); }
     }
 
-    /// <summary>
-    /// Form
-    /// </summary>
     public class GameForm : Form
     {
         private readonly HashSet<Keys> _heldKeys = new HashSet<Keys>();
@@ -1168,6 +1269,8 @@ namespace PacMan_Melnikov
             _timer = new System.Windows.Forms.Timer { Interval = 16 };
             _timer.Tick += (s, e) => _engine.Tick();
             _timer.Start();
+
+            _engine.Sound.StartMusic();
         }
 
         protected override void OnResize(EventArgs e)
@@ -1360,13 +1463,11 @@ namespace PacMan_Melnikov
 
             stack.Height = y;
 
-            // ---- Пауза ----
             _pauseOverlay = new Panel
             {
                 Dock = DockStyle.Fill,
                 BackColor = Color.FromArgb(200, 0, 0, 0),
                 Visible = false
-                
             };
             Controls.Add(_pauseOverlay);
             _pauseOverlay.BringToFront();
@@ -1518,7 +1619,7 @@ namespace PacMan_Melnikov
                 _pauseOverlay.Visible = true;
                 _pauseOverlay.BringToFront();
                 _hud.Visible = true;
-                _hud.BringToFront();       
+                _hud.BringToFront();
             }
             else
             {
@@ -1531,6 +1632,7 @@ namespace PacMan_Melnikov
             ActiveControl = null;
             Focus();
         }
+
         private void ReturnToMenu()
         {
             if (_engine == null) return;
@@ -1553,6 +1655,8 @@ namespace PacMan_Melnikov
             _levelValue.Text = "";
             _hud.Visible = false;
 
+            _engine.Sound.StartMusic();
+
             ActiveControl = null;
             Focus();
         }
@@ -1565,6 +1669,8 @@ namespace PacMan_Melnikov
             _lastHeldDir = Direction.None;
 
             _overlay.Visible = false;
+            _engine.Sound.StopMusic();
+
             _engine.Start();
             _canvas.Invalidate();
             _hud.Visible = true;

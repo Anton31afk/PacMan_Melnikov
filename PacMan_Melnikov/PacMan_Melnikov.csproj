@@ -5,7 +5,7 @@
     <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
     <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
     <ProjectGuid>{12EB8FC6-D6FF-4603-9BFD-327A460FCB87}</ProjectGuid>
-	<LangVersion>latest</LangVersion>
+    <LangVersion>latest</LangVersion>
     <OutputType>WinExe</OutputType>
     <RootNamespace>PacMan_Melnikov</RootNamespace>
     <AssemblyName>PacMan_Melnikov</AssemblyName>
@@ -34,6 +34,7 @@
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="PresentationCore" />
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />
@@ -45,12 +46,41 @@
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xml" />
+    <Reference Include="WindowsBase" />
   </ItemGroup>
   <ItemGroup>
-  <Content Include="Levels\*.txt">
-    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-  </Content>
-</ItemGroup>
+    <Content Include="Assets\PacMan death.mp3" />
+    <Content Include="Assets\PacMan eat fruits.mp3" />
+    <Content Include="Assets\PacMan eat ghost.mp3" />
+    <Content Include="Assets\PacMan game over.mp3" />
+    <Content Include="Assets\PacMan main menu song.mp3" />
+    <Content Include="Assets\PacMan score or end game.mp3" />
+    <Content Include="Assets\PacMan sirene.mp3" />
+    <Content Include="Assets\PacMan-death.wav">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\PacMan-eat-fruits.wav">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\PacMan-eat-ghost.wav">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\PacMan-game-over.wav">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\PacMan-main-menu-song.wav">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\PacMan-score-or-end-game.wav">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\PacMan-sirene.wav">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Levels\*.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="PacMan.cs" />
     <Compile Include="Program.cs" />
@@ -77,5 +107,6 @@
   <ItemGroup>
     <None Include="App.config" />
   </ItemGroup>
+  <ItemGroup />
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>
