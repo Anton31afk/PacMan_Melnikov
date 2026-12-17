@@ -16,9 +16,9 @@ namespace PacMan_Melnikov
     public sealed class GameSettings
     {
         public static GameSettings Instance { get; } = new GameSettings();
-        public double PacSpeed { get; set; } = 5.0;
+        public double PacSpeed { get; set; } = 6.0;
         public double GhostSpeed { get; set; } = 5.0;
-        public double MusicVolume { get; set; } = 3.0;
+        public double MusicVolume { get; set; } = 0.6;
     }
 
     /// <summary>
@@ -130,6 +130,11 @@ namespace PacMan_Melnikov
             PlacePower(g, rows - 2, 1);
             PlacePower(g, rows - 2, cols - 2);
 
+            // Дополнительные усилители, вишенки и сердца
+            PlaceRandomPickup(g, rows, cols, 'o', rng, 2);
+            PlaceRandomPickup(g, rows, cols, 'C', rng, 2);
+            PlaceRandomPickup(g, rows, cols, 'H', rng, 2);
+
             for (int r = 0; r < rows; r++)
                 for (int c = 0; c < cols; c++)
                     if (g[r, c] == ' ') g[r, c] = '.';
@@ -147,6 +152,23 @@ namespace PacMan_Melnikov
         private static void PlacePower(char[,] g, int r, int c)
         {
             if (g[r, c] == '.') g[r, c] = 'o';
+        }
+
+        private static void PlaceRandomPickup(char[,] g, int rows, int cols, char symbol, Random rng, int count)
+        {
+            int tries = 0;
+            int placed = 0;
+            while (placed < count && tries < 1000)
+            {
+                tries++;
+                int r = rng.Next(1, rows - 1);
+                int c = rng.Next(1, cols - 1);
+                if (g[r, c] == '.')
+                {
+                    g[r, c] = symbol;
+                    placed++;
+                }
+            }
         }
 
         private static void Carve(char[,] g, int r, int c, int rows, int cols, Random rng)
@@ -180,6 +202,8 @@ namespace PacMan_Melnikov
         public char[,] Grid { get; private set; }
         public List<(int r, int c)> Pellets { get; } = new List<(int r, int c)>();
         public List<(int r, int c)> PowerPellets { get; } = new List<(int r, int c)>();
+        public List<(int r, int c)> Cherries { get; } = new List<(int r, int c)>();
+        public List<(int r, int c)> Hearts { get; } = new List<(int r, int c)>();
         public (int r, int c) PacStart { get; private set; }
         public (int r, int c) GhostStart { get; private set; }
         public List<(int r, int c)> GhostStarts { get; } = new List<(int r, int c)>();
@@ -196,10 +220,41 @@ namespace PacMan_Melnikov
                     Grid[r, c] = ch;
                     if (ch == '.') Pellets.Add((r, c));
                     else if (ch == 'o') PowerPellets.Add((r, c));
+                    else if (ch == 'C') Cherries.Add((r, c));
+                    else if (ch == 'H') Hearts.Add((r, c));
                     else if (ch == 'P') PacStart = (r, c);
                     else if (ch == 'G') GhostStarts.Add((r, c));
                 }
             if (GhostStarts.Count > 0) GhostStart = GhostStarts[0];
+
+            // Если в txt-уровне не хватает усилителей/вишенок/сердец — добавляем
+            EnsureExtraPickups();
+        }
+
+        private void EnsureExtraPickups()
+        {
+            var rng = new Random();
+            while (PowerPellets.Count < 6) PlacePickup('.', PowerPellets, rng, 'o');
+            while (Cherries.Count < 2) PlacePickup('.', Cherries, rng, 'C');
+            while (Hearts.Count < 2) PlacePickup('.', Hearts, rng, 'H');
+        }
+
+        private void PlacePickup(char need, List<(int r, int c)> list, Random rng, char symbol)
+        {
+            int tries = 0;
+            while (tries < 1000)
+            {
+                tries++;
+                int r = rng.Next(1, Rows - 1);
+                int c = rng.Next(1, Cols - 1);
+                if (Grid[r, c] == need)
+                {
+                    Grid[r, c] = symbol;
+                    Pellets.Remove((r, c));
+                    list.Add((r, c));
+                    return;
+                }
+            }
         }
 
         public bool IsWalkable(int r, int c, bool isGhost)
@@ -226,7 +281,10 @@ namespace PacMan_Melnikov
         {
             Pellets.Remove((r, c));
             PowerPellets.Remove((r, c));
-            if (Grid[r, c] == '.' || Grid[r, c] == 'o') Grid[r, c] = ' ';
+            Cherries.Remove((r, c));
+            Hearts.Remove((r, c));
+            if (Grid[r, c] == '.' || Grid[r, c] == 'o' || Grid[r, c] == 'C' || Grid[r, c] == 'H')
+                Grid[r, c] = ' ';
         }
     }
 
@@ -297,6 +355,7 @@ namespace PacMan_Melnikov
                 {
                     _value = v;
                     Invalidate();
+                    OnValueChanged(EventArgs.Empty);
                 }
             }
         }
@@ -338,10 +397,7 @@ namespace PacMan_Melnikov
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            if (_dragging)
-            {
-                Value = ValueFromX(e.X);
-            }
+            if (_dragging) Value = ValueFromX(e.X);
             base.OnMouseMove(e);
         }
 
@@ -374,12 +430,10 @@ namespace PacMan_Melnikov
             int trackX = TrackX;
             int trackW = TrackW;
 
-            // дорожка
             using (var trackBrush = new SolidBrush(TrackColor))
             using (var trackPath = RoundedRect(trackX, trackY - trackH / 2, trackW, trackH, trackH / 2))
                 g.FillPath(trackBrush, trackPath);
 
-            // заполнение
             double ratio = (double)(Value - Minimum) / Math.Max(1, Maximum - Minimum);
             ratio = Math.Max(0, Math.Min(1, ratio));
             int fillW = (int)(trackW * ratio);
@@ -391,7 +445,6 @@ namespace PacMan_Melnikov
                 g.FillPath(fillBrush, fillPath);
             }
 
-            // ползунок
             int thumb = 12;
             int thumbX = trackX + fillW - thumb / 2;
             using (var b = new SolidBrush(ThumbColor))
@@ -401,7 +454,6 @@ namespace PacMan_Melnikov
                 g.DrawEllipse(p, thumbX, trackY - thumb / 2, thumb, thumb);
             }
 
-            // 6 тиков (5 интервалов)
             const int intervals = 5;
             using var tickPen = new Pen(Color.FromArgb(80, 80, 100), 1);
             for (int i = 0; i <= intervals; i++)
@@ -424,24 +476,16 @@ namespace PacMan_Melnikov
         }
     }
 
-
-         /// <summary>
-         /// PacMan
-         /// </summary>
-public sealed class PacMan
+    /// <summary>
+    /// PacMan
+    /// </summary>
+    public sealed class PacMan
     {
         public double X { get; set; }
         public double Y { get; set; }
-
-        /// <summary>Куда реально движемся (None = стоим).</summary>
         public Direction CurrentDir { get; set; } = Direction.None;
-
-        /// <summary>Куда хотим повернуть (нажато, но пока стена).</summary>
         public Direction DesiredDir { get; set; } = Direction.None;
-
-        /// <summary>Куда смотрит рот (последнее реальное направление).</summary>
         public Direction Facing { get; set; } = Direction.Left;
-
         private double _phase;
 
         public void Reset(double x, double y)
@@ -456,18 +500,13 @@ public sealed class PacMan
         public void TryTurn(Maze maze)
         {
             if (DesiredDir == Direction.None) return;
-
             int r = (int)Math.Round(Y);
             int c = (int)Math.Round(X);
             var (dr, dc) = DirVec(DesiredDir);
-
             if (!maze.IsWalkable(r + dr, c + dc, false)) return;
-
-            // Поворачиваем только когда Пакман подошёл вплотную к центру клетки
             if (Math.Abs(X - c) < 0.25 && Math.Abs(Y - r) < 0.25)
             {
-                X = c;
-                Y = r;
+                X = c; Y = r;
                 CurrentDir = DesiredDir;
                 Facing = DesiredDir;
                 DesiredDir = Direction.None;
@@ -477,11 +516,9 @@ public sealed class PacMan
         public void Move(Maze maze, double speed, double dt)
         {
             if (CurrentDir == Direction.None && DesiredDir == Direction.None) return;
-
             double dist = speed * dt;
             if (dist <= 0) return;
 
-            // Если стоим, но есть желаемое направление — пробуем начать движение
             if (CurrentDir == Direction.None)
             {
                 var (ddr, ddc) = DirVec(DesiredDir);
@@ -502,22 +539,18 @@ public sealed class PacMan
             int r = (int)Math.Round(Y);
             int c = (int)Math.Round(X);
 
-            // Если впереди стена — прижимаемся точно к центру клетки и останавливаемся
             if (!maze.IsWalkable(r + dr, c + dc, false))
             {
-                X = c;
-                Y = r;
+                X = c; Y = r;
                 return;
             }
 
             X += dc * dist;
             Y += dr * dist;
 
-            // Выравнивание по перпендикулярной оси
             if (dr != 0) X = c;
             if (dc != 0) Y = r;
 
-            // Телепорт через боковые туннели
             if (X < -0.5) X += maze.Cols;
             if (X > maze.Cols - 0.5) X -= maze.Cols;
         }
@@ -766,6 +799,9 @@ public sealed class PacMan
         private double _lastTick;
         private bool _isRunning;
 
+        // Бонусы
+        private double _speedBoostTimeLeft = 0; // вишенка: ускорение Пакмана x1.5 на 5 сек
+
         public event Action<int> ScoreChanged;
         public event Action<int> LivesChanged;
         public event Action<int> LevelChanged;
@@ -779,19 +815,14 @@ public sealed class PacMan
         public void SetDirection(Direction d)
         {
             if (_pac == null || _maze == null) return;
-
             _pac.DesiredDir = d;
-
             int r = (int)Math.Round(_pac.Y);
             int c = (int)Math.Round(_pac.X);
             var (dr, dc) = PacMan.DirVec(d);
-
-            // Если мы в центре клетки и в этом направлении свободно — переключаемся сразу
             if (_maze.IsWalkable(r + dr, c + dc, false) &&
                 Math.Abs(_pac.X - c) < 0.25 && Math.Abs(_pac.Y - r) < 0.25)
             {
-                _pac.X = c;
-                _pac.Y = r;
+                _pac.X = c; _pac.Y = r;
                 _pac.CurrentDir = d;
                 _pac.Facing = d;
             }
@@ -809,6 +840,7 @@ public sealed class PacMan
         public void Start()
         {
             _score = 0; _lives = 3; _levelIndex = 0;
+            _speedBoostTimeLeft = 0;
             ScoreChanged?.Invoke(_score);
             LivesChanged?.Invoke(_lives);
             LevelChanged?.Invoke(_levelIndex + 1);
@@ -819,44 +851,23 @@ public sealed class PacMan
             GameStarted?.Invoke();
         }
 
-        public void Pause()
-        {
-            IsPaused = true;
-            Sound.StopMusic();
-        }
-
-        public void Resume()
-        {
-            IsPaused = false;
-            Sound.StartMusic();
-            _lastTick = Environment.TickCount / 1000.0;
-        }
-
-        public void StopGame()
-        {
-            _isRunning = false;
-            IsPaused = false;
-            Sound.StopMusic();
-        }
+        public void Pause() { IsPaused = true; Sound.StopMusic(); }
+        public void Resume() { IsPaused = false; Sound.StartMusic(); _lastTick = Environment.TickCount / 1000.0; }
+        public void StopGame() { _isRunning = false; IsPaused = false; Sound.StopMusic(); }
 
         private void LoadLevel(int idx)
         {
             _ghosts.Clear();
             _powerPulse = 0;
+            _speedBoostTimeLeft = 0;
 
             string[] rows;
             if (EndlessMode)
-            {
                 rows = MazeGenerator.Generate(43, 39);
-            }
             else if (idx < Levels.All.Length)
-            {
                 rows = Levels.All[idx];
-            }
             else
-            {
                 rows = MazeGenerator.Generate(21, 19);
-            }
 
             _maze = new Maze(rows);
 
@@ -888,8 +899,14 @@ public sealed class PacMan
             double dt = _lastTick == 0 ? 0.016 : Math.Min(0.05, now - _lastTick);
             _lastTick = now;
 
+            if (_speedBoostTimeLeft > 0)
+                _speedBoostTimeLeft -= dt;
+
+            double pacSpeed = _settings.PacSpeed;
+            if (_speedBoostTimeLeft > 0) pacSpeed *= 1.5;
+
             _pac.TryTurn(_maze);
-            _pac.Move(_maze, _settings.PacSpeed, dt);
+            _pac.Move(_maze, pacSpeed, dt);
 
             int pr = (int)Math.Round(_pac.Y);
             int pc = (int)Math.Round(_pac.X);
@@ -916,6 +933,23 @@ public sealed class PacMan
                         g.FrightenedTimeLeft = 7.0;
                     }
                 }
+                else if (ch == 'C')
+                {
+                    _maze.RemovePellet(pr, pc);
+                    _score += 100;
+                    ScoreChanged?.Invoke(_score);
+                    _speedBoostTimeLeft = 5.0;
+                    Sound.Eat();
+                }
+                else if (ch == 'H')
+                {
+                    _maze.RemovePellet(pr, pc);
+                    _score += 100;
+                    _lives++;
+                    LivesChanged?.Invoke(_lives);
+                    ScoreChanged?.Invoke(_score);
+                    Sound.Power();
+                }
             }
 
             var pacCell = ((int)Math.Round(_pac.Y), (int)Math.Round(_pac.X));
@@ -941,6 +975,9 @@ public sealed class PacMan
                         _lives--;
                         LivesChanged?.Invoke(_lives);
                         Sound.Lose();
+
+                        _speedBoostTimeLeft = 0;
+
                         if (_lives <= 0) { EndGame(); return; }
                         _pac.Reset(_maze.PacStart.c, _maze.PacStart.r);
                         foreach (var gg in _ghosts)
@@ -1015,6 +1052,44 @@ public sealed class PacMan
             foreach (var (r, c) in _maze.PowerPellets)
                 g.FillEllipse(dotBrush, c * Cell + Cell / 2 - powerSize / 2, r * Cell + Cell / 2 - powerSize / 2, powerSize, powerSize);
 
+            // Вишенки
+            using (var cherryBrush = new SolidBrush(Color.FromArgb(220, 20, 60)))
+            using (var stemPen = new Pen(Color.FromArgb(60, 160, 60), 2))
+            {
+                foreach (var (r, c) in _maze.Cherries)
+                {
+                    float cx = c * Cell + Cell / 2f;
+                    float cy = r * Cell + Cell / 2f;
+                    float rad = Cell * 0.18f;
+                    g.FillEllipse(cherryBrush, cx - rad * 2.1f, cy, rad * 1.8f, rad * 1.8f);
+                    g.FillEllipse(cherryBrush, cx + rad * 0.3f, cy, rad * 1.8f, rad * 1.8f);
+                    g.DrawLine(stemPen, cx - rad * 1.2f, cy, cx, cy - rad * 1.8f);
+                    g.DrawLine(stemPen, cx + rad * 1.2f, cy, cx, cy - rad * 1.8f);
+                }
+            }
+
+            // Сердца
+            using (var heartBrush = new SolidBrush(Color.FromArgb(255, 60, 90)))
+            {
+                foreach (var (r, c) in _maze.Hearts)
+                {
+                    float cx = c * Cell + Cell / 2f;
+                    float cy = r * Cell + Cell / 2f;
+                    float rad = Cell * 0.17f;
+
+                    // Два полукруга сверху (слева и справа от центра)
+                    g.FillEllipse(heartBrush, cx - rad * 1.6f, cy - rad * 0.9f, rad * 1.6f, rad * 1.6f);
+                    g.FillEllipse(heartBrush, cx + rad * 0.0f, cy - rad * 0.9f, rad * 1.6f, rad * 1.6f);
+
+                    // Треугольник снизу (остриё направлено вниз по центру)
+                    g.FillPolygon(heartBrush, new PointF[]
+                    {
+            new PointF(cx - rad * 1.6f, cy + rad * 0.05f),
+            new PointF(cx + rad * 1.6f, cy + rad * 0.05f),
+            new PointF(cx,             cy + rad * 1.9f)
+                    });
+                }
+            }
             foreach (var gh in _ghosts) gh.Draw(g, Cell);
             _pac.Draw(g, Cell);
         }
@@ -1041,7 +1116,6 @@ public sealed class PacMan
         private StylishTrackBar _pacSpeed, _ghostSpeed, _volume;
         private Button _startBtn, _restartBtn;
         private System.Windows.Forms.Timer _timer;
-
         private GameEngine _engine;
 
         public class BufferedPanel : Panel
@@ -1096,6 +1170,16 @@ public sealed class PacMan
             _timer.Start();
         }
 
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (_hud != null)
+            {
+                _hud.Left = ClientSize.Width - _hud.Width - 20;
+                _hud.Top = (ClientSize.Height - _hud.Height) / 2;
+            }
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             _timer.Stop();
@@ -1110,13 +1194,15 @@ public sealed class PacMan
 
             _hud = new Panel
             {
-                Dock = DockStyle.Right,
-                Width = HudW,
+                Size = new Size(220, 320),
                 BackColor = Color.FromArgb(180, 0, 0, 0)
             };
             Controls.Add(_hud);
             _hud.BringToFront();
             _hud.Visible = false;
+
+            _hud.Left = ClientSize.Width - _hud.Width - 20;
+            _hud.Top = (ClientSize.Height - _hud.Height) / 2;
 
             int y = 16;
             _hud.Controls.Add(MakeLabel("СЧЁТ", 10, y)); y += 24;
@@ -1186,6 +1272,10 @@ public sealed class PacMan
             y = AddSlider(stack, "Скорость призраков", 2, 7, 5, 0, y, out _ghostSpeed);
             y = AddSlider(stack, "Громкость музыки", 0, 10, 6, 0, y, out _volume);
             y += 10;
+
+            _pacSpeed.ValueChanged += (s, e) => ApplySettings();
+            _ghostSpeed.ValueChanged += (s, e) => ApplySettings();
+            _volume.ValueChanged += (s, e) => ApplySettings();
 
             stack.Controls.Add(new Label
             {
@@ -1270,27 +1360,28 @@ public sealed class PacMan
 
             stack.Height = y;
 
+            // ---- Пауза ----
             _pauseOverlay = new Panel
             {
-                Dock = DockStyle.Fill,   // будет перекрывать всё, но...
+                Dock = DockStyle.Fill,
                 BackColor = Color.FromArgb(200, 0, 0, 0),
                 Visible = false
+                
             };
             Controls.Add(_pauseOverlay);
             _pauseOverlay.BringToFront();
 
-            // Внутренний контейнер, который не занимает правую полосу под HUD
             var pauseCenter = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
                 RowCount = 1,
-                BackColor = Color.Transparent,
-                Padding = new Padding(0, 0, HudW, 0)   // ← отступ справа = ширина HUD
+                BackColor = Color.Transparent
             };
             pauseCenter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             pauseCenter.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             _pauseOverlay.Controls.Add(pauseCenter);
+
             var pauseStack = new Panel
             {
                 Width = 340,
@@ -1301,7 +1392,6 @@ public sealed class PacMan
             };
             pauseCenter.Controls.Add(pauseStack, 0, 0);
 
-            // Заголовок
             pauseStack.Controls.Add(new Label
             {
                 Text = "ПАУЗА",
@@ -1315,7 +1405,6 @@ public sealed class PacMan
 
             int py = 70;
 
-            // Продолжить
             _pauseResumeBtn = new Button
             {
                 Text = "ПРОДОЛЖИТЬ",
@@ -1330,7 +1419,6 @@ public sealed class PacMan
             pauseStack.Controls.Add(_pauseResumeBtn);
             py += 52;
 
-            // В меню
             _pauseMenuBtn = new Button
             {
                 Text = "В МЕНЮ",
@@ -1345,7 +1433,6 @@ public sealed class PacMan
             pauseStack.Controls.Add(_pauseMenuBtn);
             py += 52;
 
-            // Выход
             _pauseExitBtn = new Button
             {
                 Text = "ВЫХОД",
@@ -1360,7 +1447,7 @@ public sealed class PacMan
             pauseStack.Controls.Add(_pauseExitBtn);
             py += 52;
 
-            pauseStack.Height = py;   // актуальная высота
+            pauseStack.Height = py;
         }
 
         private Label MakeLabel(string t, int x, int y) => new Label
@@ -1369,7 +1456,9 @@ public sealed class PacMan
             ForeColor = Color.Yellow,
             Font = new Font("Segoe UI", 12, FontStyle.Regular),
             Location = new Point(x, y),
-            AutoSize = true
+            Size = new Size(200, 20),
+            TextAlign = ContentAlignment.MiddleCenter,
+            AutoSize = false
         };
 
         private Label MakeValue(string t, int x, int y) => new Label
@@ -1378,12 +1467,13 @@ public sealed class PacMan
             ForeColor = Color.White,
             Font = new Font("Segoe UI", 24, FontStyle.Bold),
             Location = new Point(x, y),
-            AutoSize = true
+            Size = new Size(200, 40),
+            TextAlign = ContentAlignment.MiddleCenter,
+            AutoSize = false
         };
 
         private int AddSlider(Control parent, string label, int min, int max, int val, int x, int y, out StylishTrackBar tb)
         {
-            // Подпись
             parent.Controls.Add(new Label
             {
                 Text = label,
@@ -1394,7 +1484,6 @@ public sealed class PacMan
             });
             y += 24;
 
-            // Слайдер
             var s = new StylishTrackBar
             {
                 Minimum = min,
@@ -1403,11 +1492,20 @@ public sealed class PacMan
                 Size = new Size(460, 40)
             };
             parent.Controls.Add(s);
-            s.Value = val;      // задаём ПОСЛЕ добавления — иначе может обрезаться до Minimum
+            s.Value = val;
 
             tb = s;
             return y + 46;
         }
+
+        private void ApplySettings()
+        {
+            GameSettings.Instance.PacSpeed = _pacSpeed.Value;
+            GameSettings.Instance.GhostSpeed = _ghostSpeed.Value;
+            GameSettings.Instance.MusicVolume = _volume.Value / 10.0;
+            _engine?.Sound.SetMusicVolume(_volume.Value / 10.0);
+        }
+
         private void StartClick(object sender, EventArgs e) => StartGame();
 
         private void TogglePause()
@@ -1419,23 +1517,19 @@ public sealed class PacMan
                 _engine.Pause();
                 _pauseOverlay.Visible = true;
                 _pauseOverlay.BringToFront();
-                CenterPause();
+                _hud.Visible = true;
+                _hud.BringToFront();       
             }
             else
             {
                 _engine.Resume();
                 _pauseOverlay.Visible = false;
+                _hud.Visible = true;
+                _hud.BringToFront();
             }
 
             ActiveControl = null;
             Focus();
-        }
-
-        private void CenterPause()
-        {
-            // Смещаем pauseCenter влево на половину ширины HUD
-            if (_pauseOverlay.Controls.Count > 0 && _pauseOverlay.Controls[0] is TableLayoutPanel tlp)
-                tlp.Padding = new Padding(0, 0, HudW, 0);
         }
         private void ReturnToMenu()
         {
@@ -1465,10 +1559,7 @@ public sealed class PacMan
 
         private void StartGame()
         {
-            GameSettings.Instance.PacSpeed = _pacSpeed.Value;
-            GameSettings.Instance.GhostSpeed = _ghostSpeed.Value;
-            GameSettings.Instance.MusicVolume = _volume.Value / 10.0;
-            _engine.Sound.SetMusicVolume(_volume.Value / 10.0);
+            ApplySettings();
 
             _heldKeys.Clear();
             _lastHeldDir = Direction.None;
@@ -1523,17 +1614,19 @@ public sealed class PacMan
 
             float worldW = _engine.WorldW;
             float worldH = _engine.WorldH;
+            if (worldW <= 0 || worldH <= 0) return;
 
-            float availW = _canvas.ClientSize.Width;
-            float availH = _canvas.ClientSize.Height;
+            const float margin = 10f;
+            float availW = _canvas.ClientSize.Width - margin * 2;
+            float availH = _canvas.ClientSize.Height - margin * 2;
             if (availW <= 0 || availH <= 0) return;
 
             float sx = availW / worldW;
             float sy = availH / worldH;
             float s = Math.Min(sx, sy);
 
-            float ox = (availW - worldW * s) / 2f;
-            float oy = (availH - worldH * s) / 2f;
+            float ox = margin + (availW - worldW * s) / 2f;
+            float oy = margin + (availH - worldH * s) / 2f;
 
             g.TranslateTransform(ox, oy);
             g.ScaleTransform(s, s);
@@ -1570,7 +1663,6 @@ public sealed class PacMan
             if (d == Direction.None) return;
             e.Handled = true;
 
-            // Игнорируем автоповтор ОС для уже зажатой клавиши
             if (!_heldKeys.Add(e.KeyCode)) return;
 
             _lastHeldDir = d;
@@ -1586,7 +1678,6 @@ public sealed class PacMan
 
             _heldKeys.Remove(e.KeyCode);
 
-            // Проверяем, остались ли ещё зажатые клавиши направления
             Direction remaining = Direction.None;
             foreach (var k in _heldKeys)
             {
