@@ -284,13 +284,83 @@ namespace PacMan_Melnikov
         public Color FillColor { get; set; } = Color.FromArgb(60, 60, 200);
         public Color ThumbColor { get; set; } = Color.FromArgb(255, 220, 0);
 
+        private bool _dragging;
+        private int _value;
+
+        public new int Value
+        {
+            get => _value;
+            set
+            {
+                int v = Math.Max(Minimum, Math.Min(Maximum, value));
+                if (_value != v)
+                {
+                    _value = v;
+                    Invalidate();
+                }
+            }
+        }
+
         public StylishTrackBar()
         {
             SetStyle(ControlStyles.UserPaint
                    | ControlStyles.AllPaintingInWmPaint
                    | ControlStyles.OptimizedDoubleBuffer
                    | ControlStyles.ResizeRedraw, true);
+            TickStyle = TickStyle.None;
             Height = 40;
+        }
+
+        private int Pad => 14;
+        private int TrackY => Height / 2;
+        private int TrackH => 6;
+        private int TrackX => Pad;
+        private int TrackW => Width - Pad * 2;
+
+        private int ValueFromX(int x)
+        {
+            double ratio = (double)(x - TrackX) / Math.Max(1, TrackW);
+            ratio = Math.Max(0, Math.Min(1, ratio));
+            return Minimum + (int)Math.Round(ratio * (Maximum - Minimum));
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                _dragging = true;
+                Value = ValueFromX(e.X);
+                Capture = true;
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (_dragging)
+            {
+                Value = ValueFromX(e.X);
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (_dragging)
+            {
+                _dragging = false;
+                Capture = false;
+                Invalidate();
+            }
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Down) Value--;
+            else if (e.KeyCode == Keys.Right || e.KeyCode == Keys.Up) Value++;
+            base.OnKeyDown(e);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -299,40 +369,45 @@ namespace PacMan_Melnikov
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(this.Parent?.BackColor ?? Color.Black);
 
-            int pad = 14;
-            int trackY = Height / 2;
-            int trackH = 6;
-            int trackX = pad;
-            int trackW = Width - pad * 2;
+            int trackY = TrackY;
+            int trackH = TrackH;
+            int trackX = TrackX;
+            int trackW = TrackW;
 
+            // дорожка
             using (var trackBrush = new SolidBrush(TrackColor))
             using (var trackPath = RoundedRect(trackX, trackY - trackH / 2, trackW, trackH, trackH / 2))
                 g.FillPath(trackBrush, trackPath);
 
+            // заполнение
             double ratio = (double)(Value - Minimum) / Math.Max(1, Maximum - Minimum);
+            ratio = Math.Max(0, Math.Min(1, ratio));
             int fillW = (int)(trackW * ratio);
-            using (var fillBrush = new SolidBrush(FillColor))
-            using (var fillPath = RoundedRect(trackX, trackY - trackH / 2, Math.Max(trackH, fillW), trackH, trackH / 2))
-                g.FillPath(fillBrush, fillPath);
 
-            int thumb = 20;
+            if (fillW > 0)
+            {
+                using var fillBrush = new SolidBrush(FillColor);
+                using var fillPath = RoundedRect(trackX, trackY - trackH / 2, Math.Max(trackH, fillW), trackH, trackH / 2);
+                g.FillPath(fillBrush, fillPath);
+            }
+
+            // ползунок
+            int thumb = 12;
             int thumbX = trackX + fillW - thumb / 2;
             using (var b = new SolidBrush(ThumbColor))
-            using (var p = new Pen(Color.Black, 2))
+            using (var p = new Pen(Color.Black, 1.5f))
             {
                 g.FillEllipse(b, thumbX, trackY - thumb / 2, thumb, thumb);
                 g.DrawEllipse(p, thumbX, trackY - thumb / 2, thumb, thumb);
             }
 
-            int ticks = TickFrequency > 0 ? (Maximum - Minimum) / TickFrequency : 0;
-            if (ticks > 0 && ticks <= 10)
+            // 6 тиков (5 интервалов)
+            const int intervals = 5;
+            using var tickPen = new Pen(Color.FromArgb(80, 80, 100), 1);
+            for (int i = 0; i <= intervals; i++)
             {
-                using var tickPen = new Pen(Color.FromArgb(80, 80, 100), 1);
-                for (int i = 0; i <= ticks; i++)
-                {
-                    int tx = trackX + (int)(trackW * (double)i / ticks);
-                    g.DrawLine(tickPen, tx, trackY + trackH / 2 + 3, tx, trackY + trackH / 2 + 7);
-                }
+                int tx = trackX + (int)(trackW * (double)i / intervals);
+                g.DrawLine(tickPen, tx, trackY + trackH / 2 + 3, tx, trackY + trackH / 2 + 8);
             }
         }
 
@@ -347,17 +422,13 @@ namespace PacMan_Melnikov
             path.CloseFigure();
             return path;
         }
-
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Invalidate(); }
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (e.Button == MouseButtons.Left) Invalidate(); }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); Invalidate(); }
-        protected override void OnValueChanged(EventArgs e) { base.OnValueChanged(e); Invalidate(); }
     }
 
-    /// <summary>
-    /// PacMan
-    /// </summary>
-    public sealed class PacMan
+
+         /// <summary>
+         /// PacMan
+         /// </summary>
+public sealed class PacMan
     {
         public double X { get; set; }
         public double Y { get; set; }
@@ -967,7 +1038,7 @@ namespace PacMan_Melnikov
         private Label _scoreValue, _livesValue, _levelValue;
         private Panel _overlay;
         private Label _overlayTitle, _overlayHint;
-        private TrackBar _pacSpeed, _ghostSpeed, _volume;
+        private StylishTrackBar _pacSpeed, _ghostSpeed, _volume;
         private Button _startBtn, _restartBtn;
         private System.Windows.Forms.Timer _timer;
 
@@ -1111,9 +1182,9 @@ namespace PacMan_Melnikov
             stack.Controls.Add(_overlayHint);
 
             y = 200;
-            y = AddSlider(stack, "Скорость Пакмана", 3, 10, 6, 0, y, out _pacSpeed);
-            y = AddSlider(stack, "Скорость призраков", 2, 9, 5, 0, y, out _ghostSpeed);
-            y = AddSlider(stack, "Громкость музыки", 0, 10, 5, 0, y, out _volume);
+            y = AddSlider(stack, "Скорость Пакмана", 3, 8, 6, 0, y, out _pacSpeed);
+            y = AddSlider(stack, "Скорость призраков", 2, 7, 5, 0, y, out _ghostSpeed);
+            y = AddSlider(stack, "Громкость музыки", 0, 10, 6, 0, y, out _volume);
             y += 10;
 
             stack.Controls.Add(new Label
@@ -1201,33 +1272,36 @@ namespace PacMan_Melnikov
 
             _pauseOverlay = new Panel
             {
-                Dock = DockStyle.Fill,
+                Dock = DockStyle.Fill,   // будет перекрывать всё, но...
                 BackColor = Color.FromArgb(200, 0, 0, 0),
                 Visible = false
             };
             Controls.Add(_pauseOverlay);
             _pauseOverlay.BringToFront();
 
+            // Внутренний контейнер, который не занимает правую полосу под HUD
             var pauseCenter = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
                 RowCount = 1,
-                BackColor = Color.Transparent
+                BackColor = Color.Transparent,
+                Padding = new Padding(0, 0, HudW, 0)   // ← отступ справа = ширина HUD
             };
             pauseCenter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             pauseCenter.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             _pauseOverlay.Controls.Add(pauseCenter);
-
             var pauseStack = new Panel
             {
                 Width = 340,
-                Height = 240,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 BackColor = Color.Transparent,
                 Anchor = AnchorStyles.None
             };
             pauseCenter.Controls.Add(pauseStack, 0, 0);
 
+            // Заголовок
             pauseStack.Controls.Add(new Label
             {
                 Text = "ПАУЗА",
@@ -1239,11 +1313,14 @@ namespace PacMan_Melnikov
                 Location = new Point(0, 0)
             });
 
+            int py = 70;
+
+            // Продолжить
             _pauseResumeBtn = new Button
             {
                 Text = "ПРОДОЛЖИТЬ",
-                Size = new Size(340, 40),
-                Location = new Point(0, 70),
+                Size = new Size(340, 44),
+                Location = new Point(0, py),
                 Font = new Font("Segoe UI", 12, FontStyle.Bold),
                 BackColor = Color.FromArgb(25, 25, 166),
                 ForeColor = Color.White,
@@ -1251,12 +1328,14 @@ namespace PacMan_Melnikov
             };
             _pauseResumeBtn.Click += (s, e) => TogglePause();
             pauseStack.Controls.Add(_pauseResumeBtn);
+            py += 52;
 
+            // В меню
             _pauseMenuBtn = new Button
             {
                 Text = "В МЕНЮ",
-                Size = new Size(340, 40),
-                Location = new Point(0, 118),
+                Size = new Size(340, 44),
+                Location = new Point(0, py),
                 Font = new Font("Segoe UI", 12, FontStyle.Bold),
                 BackColor = Color.FromArgb(50, 50, 80),
                 ForeColor = Color.White,
@@ -1264,12 +1343,14 @@ namespace PacMan_Melnikov
             };
             _pauseMenuBtn.Click += (s, e) => ReturnToMenu();
             pauseStack.Controls.Add(_pauseMenuBtn);
+            py += 52;
 
+            // Выход
             _pauseExitBtn = new Button
             {
                 Text = "ВЫХОД",
-                Size = new Size(340, 40),
-                Location = new Point(0, 166),
+                Size = new Size(340, 44),
+                Location = new Point(0, py),
                 Font = new Font("Segoe UI", 12, FontStyle.Bold),
                 BackColor = Color.FromArgb(120, 20, 20),
                 ForeColor = Color.White,
@@ -1277,6 +1358,9 @@ namespace PacMan_Melnikov
             };
             _pauseExitBtn.Click += (s, e) => Close();
             pauseStack.Controls.Add(_pauseExitBtn);
+            py += 52;
+
+            pauseStack.Height = py;   // актуальная высота
         }
 
         private Label MakeLabel(string t, int x, int y) => new Label
@@ -1297,8 +1381,9 @@ namespace PacMan_Melnikov
             AutoSize = true
         };
 
-        private int AddSlider(Control parent, string label, int min, int max, int val, int x, int y, out TrackBar tb)
+        private int AddSlider(Control parent, string label, int min, int max, int val, int x, int y, out StylishTrackBar tb)
         {
+            // Подпись
             parent.Controls.Add(new Label
             {
                 Text = label,
@@ -1309,20 +1394,20 @@ namespace PacMan_Melnikov
             });
             y += 24;
 
+            // Слайдер
             var s = new StylishTrackBar
             {
                 Minimum = min,
                 Maximum = max,
-                Value = val,
-                TickFrequency = Math.Max(1, (max - min) / 5),
                 Location = new Point(x, y),
                 Size = new Size(460, 40)
             };
             parent.Controls.Add(s);
+            s.Value = val;      // задаём ПОСЛЕ добавления — иначе может обрезаться до Minimum
+
             tb = s;
             return y + 46;
         }
-
         private void StartClick(object sender, EventArgs e) => StartGame();
 
         private void TogglePause()
@@ -1334,6 +1419,7 @@ namespace PacMan_Melnikov
                 _engine.Pause();
                 _pauseOverlay.Visible = true;
                 _pauseOverlay.BringToFront();
+                CenterPause();
             }
             else
             {
@@ -1345,6 +1431,12 @@ namespace PacMan_Melnikov
             Focus();
         }
 
+        private void CenterPause()
+        {
+            // Смещаем pauseCenter влево на половину ширины HUD
+            if (_pauseOverlay.Controls.Count > 0 && _pauseOverlay.Controls[0] is TableLayoutPanel tlp)
+                tlp.Padding = new Padding(0, 0, HudW, 0);
+        }
         private void ReturnToMenu()
         {
             if (_engine == null) return;
