@@ -290,101 +290,116 @@ namespace PacMan_Melnikov
         private const string LoseAlias = "pm_lose";
         private const string DeathAlias = "pm_death";
 
-        private bool _musicLoaded;
-        private bool _sirenPlaying;
+        private readonly System.Collections.Concurrent.BlockingCollection<Action> _queue =
+            new System.Collections.Concurrent.BlockingCollection<Action>();
+        private readonly System.Threading.Thread _worker;
+
+        private volatile bool _musicLoaded;
+        private volatile bool _sirenPlaying;
         private DateTime _lastEat = DateTime.MinValue;
 
         public SoundManager()
         {
-            OpenAlias(MusicAlias, "PacMan-main-menu-song");
-            OpenAlias(SirenAlias, "PacMan-sirene");
-            OpenAlias(EatAlias, "PacMan-eat-fruits");
-            OpenAlias(GhostAlias, "PacMan-eat-ghost");
-            OpenAlias(WinAlias, "PacMan-score-or-end-game");
-            OpenAlias(LoseAlias, "PacMan-game-over");
-            OpenAlias(DeathAlias, "PacMan-death");
+            _worker = new System.Threading.Thread(WorkerLoop) { IsBackground = true, Name = "MciSoundWorker" };
+            _worker.Start();
+
+            var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets");
+            string Resolve(string hyphenName, string spaceName)
+            {
+                var candidates = new[]
+                {
+                Path.Combine(dir, spaceName + ".mp3"),
+                Path.Combine(dir, hyphenName + ".wav"),
+                Path.Combine(dir, hyphenName + ".mp3"),
+                Path.Combine(dir, spaceName + ".wav")
+            };
+                foreach (var c in candidates)
+                    if (File.Exists(c)) return c;
+                return null;
+            }
+
+            EnqueueOpen(MusicAlias, Resolve("PacMan-main-menu-song", "PacMan main menu song"));
+            EnqueueOpen(SirenAlias, Resolve("PacMan-sirene", "PacMan sirene"));
+            EnqueueOpen(EatAlias, Resolve("PacMan-eat-fruits", "PacMan eat fruits"));
+            EnqueueOpen(GhostAlias, Resolve("PacMan-eat-ghost", "PacMan eat ghost"));
+            EnqueueOpen(WinAlias, Resolve("PacMan-score-or-end-game", "PacMan score or end game"));
+            EnqueueOpen(LoseAlias, Resolve("PacMan-game-over", "PacMan game over"));
+            EnqueueOpen(DeathAlias, Resolve("PacMan-death", "PacMan death"));
 
             SetMusicVolume(GameSettings.Instance.MusicVolume);
         }
 
-        private void OpenAlias(string alias, string baseName)
+        private void EnqueueOpen(string alias, string path)
         {
-            var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets");
-            string path = null;
-            foreach (var ext in new[] { ".wav", ".mp3" })
-            {
-                var p = Path.Combine(dir, baseName + ext);
-                if (File.Exists(p)) { path = p; break; }
-            }
             if (path == null) return;
-
-            try
+            _queue.Add(() =>
             {
                 int res = mciSendString($"open \"{path}\" alias {alias}", null, 0, IntPtr.Zero);
                 if (res != 0)
                     res = mciSendString($"open \"{path}\" type mpegvideo alias {alias}", null, 0, IntPtr.Zero);
                 if (alias == MusicAlias && res == 0) _musicLoaded = true;
+            });
+        }
+
+        private void WorkerLoop()
+        {
+            try
+            {
+                foreach (var action in _queue.GetConsumingEnumerable())
+                {
+                    try { action(); } catch { }
+                }
             }
             catch { }
         }
 
         private void PlayOnce(string alias)
         {
-            try
+            _queue.Add(() =>
             {
                 mciSendString($"stop {alias}", null, 0, IntPtr.Zero);
                 mciSendString($"seek {alias} to start", null, 0, IntPtr.Zero);
                 mciSendString($"play {alias}", null, 0, IntPtr.Zero);
-            }
-            catch { }
+            });
         }
 
         public void StartMusic()
         {
-            if (!_musicLoaded) return;
-            try
+            _queue.Add(() =>
             {
+                if (!_musicLoaded) return;
                 mciSendString($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
                 mciSendString($"play {MusicAlias} repeat", null, 0, IntPtr.Zero);
-            }
-            catch { }
+            });
         }
 
         public void StopMusic()
         {
-            try { mciSendString($"stop {MusicAlias}", null, 0, IntPtr.Zero); } catch { }
+            _queue.Add(() => mciSendString($"stop {MusicAlias}", null, 0, IntPtr.Zero));
         }
 
         public void StartSiren()
         {
             if (_sirenPlaying) return;
-            try
+            _sirenPlaying = true;
+            _queue.Add(() =>
             {
-                int res = mciSendString($"play {SirenAlias} repeat", null, 0, IntPtr.Zero);
-                if (res == 0) _sirenPlaying = true;
-            }
-            catch { }
+                mciSendString($"seek {SirenAlias} to start", null, 0, IntPtr.Zero);
+                mciSendString($"play {SirenAlias} repeat", null, 0, IntPtr.Zero);
+            });
         }
 
         public void StopSiren()
         {
             if (!_sirenPlaying) return;
-            try
-            {
-                mciSendString($"stop {SirenAlias}", null, 0, IntPtr.Zero);
-                _sirenPlaying = false;
-            }
-            catch { }
+            _sirenPlaying = false;
+            _queue.Add(() => mciSendString($"stop {SirenAlias}", null, 0, IntPtr.Zero));
         }
 
         public void SetMusicVolume(double v)
         {
-            try
-            {
-                int vol = (int)Math.Round(Math.Max(0, Math.Min(1, v)) * 1000.0);
-                mciSendString($"setaudio {MusicAlias} volume to {vol}", null, 0, IntPtr.Zero);
-            }
-            catch { }
+            int vol = (int)Math.Round(Math.Max(0, Math.Min(1, v)) * 1000.0);
+            _queue.Add(() => mciSendString($"setaudio {MusicAlias} volume to {vol}", null, 0, IntPtr.Zero));
         }
 
         public void Eat()
@@ -404,16 +419,20 @@ namespace PacMan_Melnikov
         {
             foreach (var a in new[] { MusicAlias, SirenAlias, EatAlias, GhostAlias, WinAlias, LoseAlias, DeathAlias })
             {
-                try
+                _queue.Add(() =>
                 {
-                    mciSendString($"stop {a}", null, 0, IntPtr.Zero);
-                    mciSendString($"close {a}", null, 0, IntPtr.Zero);
-                }
-                catch { }
+                    try
+                    {
+                        mciSendString($"stop {a}", null, 0, IntPtr.Zero);
+                        mciSendString($"close {a}", null, 0, IntPtr.Zero);
+                    }
+                    catch { }
+                });
             }
+            _queue.CompleteAdding();
+            // Убираем строку _mazeBitmap?.Dispose(); из SoundManager.Dispose()!
         }
     }
-
     public class StylishTrackBar : TrackBar
     {
         public Color TrackColor { get; set; } = Color.FromArgb(40, 40, 60);
@@ -743,21 +762,72 @@ namespace PacMan_Melnikov
         public void Reset(double x, double y)
         {
             X = x; Y = y;
-            Dir = Direction.Left; Frightened = false; Eaten = false;
+            Dir = Direction.Left;
+            Frightened = false;
+            Eaten = false;
+            FrightenedTimeLeft = 0;
         }
 
         public void Move(Maze maze, double speed, double dt, (int r, int c) pacCell)
         {
+            // === СЪЕДЕН: глаза летят по лабиринту к базе ===
             if (Eaten)
             {
                 var gs = maze.GhostStart;
-                X = gs.c; Y = gs.r;
-                Eaten = false; Frightened = false; Dir = Direction.Right;
+                double eatStep = speed * 2.5 * dt;
+
+                int rr = (int)Math.Round(Y);
+                int cc = (int)Math.Round(X);
+                bool atCenter = Math.Abs(X - cc) < 0.05 && Math.Abs(Y - rr) < 0.05;
+
+                if (atCenter)
+                {
+                    X = cc; Y = rr;
+
+                    if (rr == gs.r && cc == gs.c)
+                    {
+                        Eaten = false;
+                        Frightened = false;
+                        FrightenedTimeLeft = 0;
+                        Dir = Direction.Right;
+                        return;
+                    }
+
+                    var nd = FindPathDirection(maze, rr, cc, gs.r, gs.c, Dir);
+                    if (nd != Direction.None) Dir = nd;
+                }
+
+                var (dr, dc) = PacMan.DirVec(Dir);
+                int tr = rr + dr, tc = cc + dc;
+
+                if (!maze.IsWalkable(tr, tc, true))
+                {
+                    X = cc; Y = rr;
+                    return;
+                }
+
+                double targetX = tc;
+                double targetY = tr;
+                double dx = targetX - X;
+                double dy = targetY - Y;
+                double dist = Math.Sqrt(dx * dx + dy * dy);
+
+                if (dist <= eatStep || dist < 0.0001)
+                {
+                    X = targetX;
+                    Y = targetY;
+                }
+                else
+                {
+                    X += dx / dist * eatStep;
+                    Y += dy / dist * eatStep;
+                }
                 return;
             }
 
-            bool atCenter = Math.Abs(X - Math.Round(X)) < 0.05 && Math.Abs(Y - Math.Round(Y)) < 0.05;
-            if (atCenter)
+            // === ОБЫЧНЫЙ / ИСПУГАННЫЙ ===
+            bool atCenter2 = Math.Abs(X - Math.Round(X)) < 0.05 && Math.Abs(Y - Math.Round(Y)) < 0.05;
+            if (atCenter2)
             {
                 int r = (int)Math.Round(Y), c = (int)Math.Round(X);
                 X = c; Y = r;
@@ -772,6 +842,12 @@ namespace PacMan_Melnikov
                         if (maze.IsWalkable(r + dr, c + dc, true)) opts.Add((d, dr, dc));
                     }
                     if (opts.Count > 0) Dir = opts[new Random().Next(opts.Count)].d;
+                    else
+                    {
+                        var back = GhostAI.Opp(Dir);
+                        var (dr, dc) = PacMan.DirVec(back);
+                        if (maze.IsWalkable(r + dr, c + dc, true)) Dir = back;
+                    }
                 }
                 else
                 {
@@ -780,16 +856,59 @@ namespace PacMan_Melnikov
                 }
             }
 
-            double dist = speed * dt;
+            double dist2 = speed * dt;
             var (drr, dcc) = PacMan.DirVec(Dir);
-            int rr = (int)Math.Round(Y), cc = (int)Math.Round(X);
-            if (maze.IsWalkable(rr + drr, cc + dcc, true))
+            int rr2 = (int)Math.Round(Y), cc2 = (int)Math.Round(X);
+            if (maze.IsWalkable(rr2 + drr, cc2 + dcc, true))
             {
-                X += dcc * dist; Y += drr * dist;
+                X += dcc * dist2;
+                Y += drr * dist2;
                 if (X < -0.5) X += maze.Cols;
                 if (X > maze.Cols - 0.5) X -= maze.Cols;
             }
-            else { X = Math.Round(X); Y = Math.Round(Y); }
+            else
+            {
+                X = Math.Round(X);
+                Y = Math.Round(Y);
+            }
+        }
+
+        private static Direction FindPathDirection(Maze maze, int sr, int sc, int tr, int tc, Direction fallback)
+        {
+            if (sr == tr && sc == tc) return Direction.None;
+
+            int rows = maze.Rows, cols = maze.Cols;
+            var visited = new bool[rows, cols];
+            var firstDir = new Direction[rows, cols];
+            var queue = new Queue<(int r, int c)>();
+
+            queue.Enqueue((sr, sc));
+            visited[sr, sc] = true;
+
+            var order = new[] { Direction.Up, Direction.Down, Direction.Left, Direction.Right };
+
+            while (queue.Count > 0)
+            {
+                var (r, c) = queue.Dequeue();
+                foreach (var d in order)
+                {
+                    var (dr, dc) = PacMan.DirVec(d);
+                    int nr = r + dr, nc = c + dc;
+                    if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+                    if (visited[nr, nc]) continue;
+                    if (!maze.IsWalkable(nr, nc, true)) continue;
+
+                    visited[nr, nc] = true;
+                    firstDir[nr, nc] = (r == sr && c == sc) ? d : firstDir[r, c];
+
+                    if (nr == tr && nc == tc)
+                        return firstDir[nr, nc];
+
+                    queue.Enqueue((nr, nc));
+                }
+            }
+
+            return fallback;
         }
 
         public void Draw(Graphics g, float cell)
@@ -797,6 +916,16 @@ namespace PacMan_Melnikov
             float cx = (float)(X * cell + cell / 2);
             float cy = (float)(Y * cell + cell / 2);
             float r = cell * 0.36f;
+
+            float eyeW = r * 0.5f, eyeH = r * 0.6f;
+            float dx = 0, dy = 0;
+            switch (Dir)
+            {
+                case Direction.Left: dx = -r * 0.2f; break;
+                case Direction.Right: dx = r * 0.2f; break;
+                case Direction.Up: dy = -r * 0.2f; break;
+                case Direction.Down: dy = r * 0.2f; break;
+            }
 
             if (!Eaten)
             {
@@ -806,47 +935,53 @@ namespace PacMan_Melnikov
                     if (FrightenedTimeLeft < 2.0 && ((int)(FrightenedTimeLeft * 6) % 2 == 0))
                         c = Color.White;
                     else
-                        c = Color.FromArgb(33, 33, 222);
+                        c = Color.FromArgb(255, 33, 33, 222);
                 }
-                else c = NormalColor;
+                else
+                {
+                    c = Color.FromArgb(255, NormalColor.R, NormalColor.G, NormalColor.B);
+                }
 
                 using var b = new SolidBrush(c);
                 using var p = new Pen(Color.Black, 1);
+
                 g.FillPie(b, cx - r, cy - r, r * 2, r * 2, 180, 180);
                 g.DrawPie(p, cx - r, cy - r, r * 2, r * 2, 180, 180);
                 g.FillRectangle(b, cx - r, cy, r * 2, r * 0.7f);
+
                 float w = r * 2f / 3f;
                 for (int i = 0; i < 3; i++)
                 {
                     var tri = new PointF[]
                     {
-                        new PointF(cx - r + i * w, cy + r * 0.7f),
-                        new PointF(cx - r + i * w + w / 2, cy + r * 0.4f),
-                        new PointF(cx - r + (i + 1) * w, cy + r * 0.7f)
+                    new PointF(cx - r + i * w, cy + r * 0.7f),
+                    new PointF(cx - r + i * w + w / 2, cy + r * 0.4f),
+                    new PointF(cx - r + (i + 1) * w, cy + r * 0.7f)
                     };
                     g.FillPolygon(b, tri);
                 }
+
+                using var white = new SolidBrush(Color.FromArgb(255, 255, 255, 255));
+                using var black = new SolidBrush(Color.FromArgb(255, 0, 0, 0));
+                g.FillEllipse(white, cx - r * 0.6f, cy - r * 0.5f, eyeW, eyeH);
+                g.FillEllipse(white, cx + r * 0.1f, cy - r * 0.5f, eyeW, eyeH);
+
+                g.FillEllipse(black, cx - r * 0.4f + dx, cy - r * 0.3f + dy, eyeW * 0.5f, eyeH * 0.5f);
+                g.FillEllipse(black, cx + r * 0.3f + dx, cy - r * 0.3f + dy, eyeW * 0.5f, eyeH * 0.5f);
             }
-
-            using var white = new SolidBrush(Color.White);
-            using var black = new SolidBrush(Color.Black);
-            float eyeW = r * 0.5f, eyeH = r * 0.6f;
-            g.FillEllipse(white, cx - r * 0.6f, cy - r * 0.5f, eyeW, eyeH);
-            g.FillEllipse(white, cx + r * 0.1f, cy - r * 0.5f, eyeW, eyeH);
-
-            float dx = 0, dy = 0;
-            switch (Dir)
+            else
             {
-                case Direction.Left: dx = -r * 0.2f; break;
-                case Direction.Right: dx = r * 0.2f; break;
-                case Direction.Up: dy = -r * 0.2f; break;
-                case Direction.Down: dy = r * 0.2f; break;
+                using var whiteA = new SolidBrush(Color.FromArgb(170, 255, 255, 255));
+                using var blackA = new SolidBrush(Color.FromArgb(170, 0, 0, 0));
+
+                g.FillEllipse(whiteA, cx - r * 0.6f, cy - r * 0.5f, eyeW, eyeH);
+                g.FillEllipse(whiteA, cx + r * 0.1f, cy - r * 0.5f, eyeW, eyeH);
+
+                g.FillEllipse(blackA, cx - r * 0.4f + dx, cy - r * 0.3f + dy, eyeW * 0.5f, eyeH * 0.5f);
+                g.FillEllipse(blackA, cx + r * 0.3f + dx, cy - r * 0.3f + dy, eyeW * 0.5f, eyeH * 0.5f);
             }
-            g.FillEllipse(black, cx - r * 0.4f + dx, cy - r * 0.3f + dy, eyeW * 0.5f, eyeH * 0.5f);
-            g.FillEllipse(black, cx + r * 0.3f + dx, cy - r * 0.3f + dy, eyeW * 0.5f, eyeH * 0.5f);
         }
     }
-
     public sealed class GameEngine : IDisposable
     {
         public bool IsPaused { get; set; } = false;
@@ -860,6 +995,7 @@ namespace PacMan_Melnikov
         public SoundManager Sound { get; } = new();
 
         private Maze _maze;
+        private Bitmap _mazeBitmap;
         private int _levelIndex, _score, _lives = 3;
         private PacMan _pac;
         private readonly List<Ghost> _ghosts = new();
@@ -879,6 +1015,7 @@ namespace PacMan_Melnikov
         public event Action RepaintRequested;
 
         public bool IsRunning => _isRunning;
+
 
         public void SetDirection(Direction d)
         {
@@ -938,7 +1075,37 @@ namespace PacMan_Melnikov
             Sound.StopMusic();
             Sound.StopSiren();
         }
+        private void BuildMazeBitmap()
+        {
+            _mazeBitmap?.Dispose();
+            int w = _maze.Cols * (int)Cell;
+            int h = _maze.Rows * (int)Cell;
+            _mazeBitmap = new Bitmap(w, h);
 
+            using var g = Graphics.FromImage(_mazeBitmap);
+            g.Clear(Color.Black);
+            g.SmoothingMode = SmoothingMode.None;   // без AA — для стен быстрее и резче
+
+            using var wallFill = new SolidBrush(Color.FromArgb(25, 25, 166));
+            using var wallStroke = new Pen(Color.FromArgb(33, 33, 222), 2);
+            using var door = new SolidBrush(Color.FromArgb(255, 184, 255));
+
+            for (int r = 0; r < _maze.Rows; r++)
+                for (int c = 0; c < _maze.Cols; c++)
+                {
+                    char ch = _maze.Grid[r, c];
+                    if (ch == '#')
+                    {
+                        var rect = new RectangleF(c * Cell, r * Cell, Cell, Cell);
+                        g.FillRectangle(wallFill, rect);
+                        g.DrawRectangle(wallStroke, rect.X, rect.Y, rect.Width, rect.Height);
+                    }
+                    else if (ch == '-')
+                    {
+                        g.FillRectangle(door, c * Cell, r * Cell + Cell / 2 - 1.5f, Cell, 3);
+                    }
+                }
+        }
         private void LoadLevel(int idx)
         {
             _ghosts.Clear();
@@ -972,6 +1139,7 @@ namespace PacMan_Melnikov
                 g.Reset(s.c, s.r);
                 _ghosts.Add(g);
             }
+            BuildMazeBitmap();
         }
 
         public void Tick()
@@ -1039,10 +1207,14 @@ namespace PacMan_Melnikov
             var pacCell = ((int)Math.Round(_pac.Y), (int)Math.Round(_pac.X));
             foreach (var g in _ghosts)
             {
-                if (g.Frightened)
+                if (g.Frightened && !g.Eaten)
                 {
                     g.FrightenedTimeLeft -= dt;
-                    if (g.FrightenedTimeLeft <= 0) g.Frightened = false;
+                    if (g.FrightenedTimeLeft <= 0)
+                    {
+                        g.Frightened = false;
+                        g.FrightenedTimeLeft = 0;
+                    }
                 }
                 g.Move(_maze, _settings.GhostSpeed, dt, pacCell);
 
@@ -1051,68 +1223,46 @@ namespace PacMan_Melnikov
                     if (g.Frightened && !g.Eaten)
                     {
                         g.Eaten = true;
+                        g.X = Math.Round(g.X);
+                        g.Y = Math.Round(g.Y);
                         _score += 200;
                         ScoreChanged?.Invoke(_score);
                         Sound.EatGhost();
                     }
-                    else if (!g.Eaten)
+                }
+
+                if (_maze.RemainingDots == 0)
+                {
+                    _levelIndex++;
+                    LevelChanged?.Invoke(_levelIndex + 1);
+                    LoadLevel(_levelIndex);
+
+                    if (!EndlessMode && _levelIndex >= Levels.All.Length)
                     {
-                        _lives--;
-                        LivesChanged?.Invoke(_lives);
-                        _speedBoostTimeLeft = 0;
-
-                        if (_lives <= 0)
-                        {
-                            Sound.Lose();
-                            EndGame();
-                            return;
-                        }
-                        else
-                        {
-                            Sound.Death();
-                        }
-
-                        _pac.Reset(_maze.PacStart.c, _maze.PacStart.r);
-                        foreach (var gg in _ghosts)
-                        {
-                            var s = _maze.GhostStarts[0];
-                            gg.Reset(s.c, s.r);
-                        }
+                        _isRunning = false;
+                        Sound.StopSiren();
+                        Sound.Win();
+                        GameWon?.Invoke(_score);
+                        return;
                     }
                 }
-            }
 
-            if (_maze.RemainingDots == 0)
-            {
-                _levelIndex++;
-                LevelChanged?.Invoke(_levelIndex + 1);
-                LoadLevel(_levelIndex);
-
-                if (!EndlessMode && _levelIndex >= Levels.All.Length)
+                bool anyNear = false;
+                foreach (var h in _ghosts)
                 {
-                    _isRunning = false;
-                    Sound.StopSiren();
-                    Sound.Win();
-                    GameWon?.Invoke(_score);
-                    return;
+                    if (!h.Eaten && !h.Frightened &&
+                        Math.Abs(h.X - _pac.X) + Math.Abs(h.Y - _pac.Y) < 6)
+                    {
+                        anyNear = true;
+                        break;
+                    }
                 }
+
+                if (anyNear) Sound.StartSiren();
+                else Sound.StopSiren();
+
+                RepaintRequested?.Invoke();
             }
-
-            bool anyNear = false;
-            foreach (var g in _ghosts)
-            {
-                if (!g.Eaten && !g.Frightened &&
-                    Math.Abs(g.X - _pac.X) + Math.Abs(g.Y - _pac.Y) < 6)
-                {
-                    anyNear = true;
-                    break;
-                }
-            }
-
-            if (anyNear) Sound.StartSiren();
-            else Sound.StopSiren();
-
-            RepaintRequested?.Invoke();
         }
 
         private void EndGame()
@@ -1126,6 +1276,13 @@ namespace PacMan_Melnikov
         public void Draw(Graphics g)
         {
             if (_maze == null) return;
+
+            if (_mazeBitmap == null) BuildMazeBitmap();
+            g.DrawImage(_mazeBitmap, 0, 0);
+
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.DrawImage(_mazeBitmap, 0, 0);
+
 
             g.Clear(Color.Black);
             g.SmoothingMode = SmoothingMode.AntiAlias;
