@@ -319,7 +319,7 @@ namespace PacMan_Melnikov
     }
 
     // ============================================================
-    // SOUND MANAGER — громкость через waveOutSetVolume (без перезапуска)
+    // SOUND MANAGER — громкость работает через перезапуск трека
     // ============================================================
     public sealed class SoundManager : IDisposable
     {
@@ -336,9 +336,6 @@ namespace PacMan_Melnikov
             string lpstrReturnString,
             int uReturnLength,
             IntPtr hwndCallback);
-
-        [DllImport("winmm.dll")]
-        private static extern int waveOutSetVolume(IntPtr hwo, uint dwVolume);
 
         private const string MusicAlias = "pm_music";
         private const string SirenAlias = "pm_siren";
@@ -370,7 +367,8 @@ namespace PacMan_Melnikov
         private int _eatVoiceIndex = 0;
         private readonly object _eatLock = new object();
 
-        private double _currentMusicVolume = 0.6;
+        private volatile int _currentMusicVolume = 600;
+        private volatile bool _volumeDirty = false;
 
         public SoundManager()
         {
@@ -404,6 +402,7 @@ namespace PacMan_Melnikov
                 for (int i = 0; i < EatVoices; i++)
                     EnqueueOpen($"{EatAliasPrefix}{i}", eatPath);
 
+            SetMusicVolume(GameSettings.Instance.MusicVolume);
             StartMusicWatchdog();
             StartSirenWatchdog();
         }
@@ -423,7 +422,11 @@ namespace PacMan_Melnikov
                 System.Diagnostics.Debug.WriteLine($"[Sound] open {alias} = {res} ({path})");
                 if (res == 0)
                 {
-                    if (isMusic) _musicLoaded = true;
+                    if (isMusic)
+                    {
+                        _musicLoaded = true;
+                        ApplyMusicVolumeNow();
+                    }
                     if (isSiren) _sirenLoaded = true;
                 }
             });
@@ -463,6 +466,26 @@ namespace PacMan_Melnikov
             catch { return ""; }
         }
 
+        private void ApplyMusicVolumeNow()
+        {
+            int vol = _currentMusicVolume;
+            mciSendStringSimple($"setaudio {MusicAlias} volume to {vol}", null, 0, IntPtr.Zero);
+        }
+
+        // Перезапуск трека с новой громкостью
+        private void RestartMusicWithVolume()
+        {
+            _queue.Add(() =>
+            {
+                if (!_musicLoaded) return;
+                mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero);
+                ApplyMusicVolumeNow();
+                mciSendStringSimple($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
+                mciSendStringSimple($"play {MusicAlias}", null, 0, IntPtr.Zero);
+                ApplyMusicVolumeNow();
+            });
+        }
+
         private void StartMusicWatchdog()
         {
             if (_musicWatchdog != null) return;
@@ -482,8 +505,10 @@ namespace PacMan_Melnikov
                         _queue.Add(() =>
                         {
                             mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero);
+                            ApplyMusicVolumeNow();
                             mciSendStringSimple($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
                             mciSendStringSimple($"play {MusicAlias}", null, 0, IntPtr.Zero);
+                            ApplyMusicVolumeNow();
                         });
                         return;
                     }
@@ -497,12 +522,14 @@ namespace PacMan_Melnikov
                             _queue.Add(() =>
                             {
                                 mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero);
+                                ApplyMusicVolumeNow();
                                 mciSendStringSimple($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
                                 mciSendStringSimple($"play {MusicAlias}", null, 0, IntPtr.Zero);
+                                ApplyMusicVolumeNow();
                             });
                         }
                     }
-                    else 
+                    else
                     {
                         _musicStuckTicks = 0;
                     }
@@ -544,10 +571,10 @@ namespace PacMan_Melnikov
             {
                 if (!_musicLoaded) return;
                 mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero);
-                mciSendStringSimple($"setaudio {MusicAlias} volume to {(int)(_currentMusicVolume * 1000)}", null, 0, IntPtr.Zero);
+                ApplyMusicVolumeNow();
                 mciSendStringSimple($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
                 mciSendStringSimple($"play {MusicAlias}", null, 0, IntPtr.Zero);
-                ApplySystemVolume();
+                ApplyMusicVolumeNow();
             });
         }
 
@@ -577,23 +604,20 @@ namespace PacMan_Melnikov
             _queue.Add(() => mciSendStringSimple($"stop {SirenAlias}", null, 0, IntPtr.Zero));
         }
 
-        // Громкость через системный API — без перезапуска трека
         public void SetMusicVolume(double v)
         {
-            _currentMusicVolume = Math.Max(0, Math.Min(1, v));
-            ApplySystemVolume();
-        }
-
-        private void ApplySystemVolume()
-        {
-            try
+            int newVol = (int)Math.Round(Math.Max(0, Math.Min(1, v)) * 1000.0);
+            if (newVol == _currentMusicVolume && !_volumeDirty)
             {
-                // 0..1000 -> 0..65535 для каждого канала
-                uint perChannel = (uint)Math.Round(_currentMusicVolume * 65535.0);
-                uint combined = (perChannel & 0xFFFF) | (perChannel << 16);
-                waveOutSetVolume(IntPtr.Zero, combined);
+                _currentMusicVolume = newVol;
+                return;
             }
-            catch { }
+            _currentMusicVolume = newVol;
+            _volumeDirty = true;
+            if (_musicShouldPlay && _musicLoaded)
+                RestartMusicWithVolume();
+            else
+                _queue.Add(() => { ApplyMusicVolumeNow(); _volumeDirty = false; });
         }
 
         public void Eat()
@@ -1216,7 +1240,6 @@ namespace PacMan_Melnikov
         private double _lastTick;
         private bool _isRunning;
         private double _speedBoostTimeLeft = 0;
-        private double _portalTime = 0;
 
         public event Action<int> ScoreChanged;
         public event Action<int> LivesChanged;
@@ -1358,7 +1381,6 @@ namespace PacMan_Melnikov
             double now = Environment.TickCount / 1000.0;
             double dt = _lastTick == 0 ? 0.016 : Math.Min(0.05, now - _lastTick);
             _lastTick = now;
-            _portalTime += dt;
 
             if (_speedBoostTimeLeft > 0) _speedBoostTimeLeft -= dt;
 
@@ -1576,83 +1598,35 @@ namespace PacMan_Melnikov
             DrawPortals(g);
         }
 
-        // ============================================================
-        // НОВЫЕ ПОРТАЛЫ — реалистичная червоточина
-        // ============================================================
+        private double _portalPulse = 0;
+
         private void DrawPortals(Graphics g)
         {
             if (_maze == null) return;
             if (_maze.LeftPortal.r < 0 || _maze.RightPortal.r < 0) return;
 
-            DrawPortal(g, _maze.LeftPortal, flip: true);
-            DrawPortal(g, _maze.RightPortal, flip: false);
+            _portalPulse += 0.15;
+            DrawPortal(g, _maze.LeftPortal);
+            DrawPortal(g, _maze.RightPortal);
         }
 
-        private void DrawPortal(Graphics g, (int r, int c) portal, bool flip)
+        private void DrawPortal(Graphics g, (int r, int c) portal)
         {
             float cx = portal.c * Cell + Cell / 2f;
             float cy = portal.r * Cell + Cell / 2f;
-            float maxR = Cell * 0.78f;
+            float maxR = Cell * 0.6f;
 
-            float pulse = (float)(0.85 + 0.15 * Math.Sin(_portalTime * 3.0));
-            float rot = (float)(_portalTime * 2.2) * (flip ? -1f : 1f);
+            float pulse = (float)(0.7 + Math.Sin(_portalPulse) * 0.3);
+            float R = maxR * pulse;
 
-            // Мягкое внешнее свечение (radial-ish, несколько слоёв)
-            for (int i = 3; i >= 1; i--)
-            {
-                float rr = maxR * (1.0f + i * 0.18f) * pulse;
-                int alpha = 30 - i * 6;
-                using var glow = new SolidBrush(Color.FromArgb(alpha, 80, 160, 255));
-                g.FillEllipse(glow, cx - rr, cy - rr, rr * 2, rr * 2);
-            }
+            using (var glow = new SolidBrush(Color.FromArgb(80, 100, 200, 255)))
+                g.FillEllipse(glow, cx - maxR, cy - maxR, maxR * 2, maxR * 2);
 
-            // Туннельная перспектива: 4 кольца от внешнего к внутреннему
-            for (int i = 0; i < 4; i++)
-            {
-                float t = i / 3f;
-                float rr = maxR * (1.0f - t * 0.72f) * pulse;
-                float aspect = 0.35f + 0.65f * (1f - t); // кольца сплющиваются к центру
-                var state = g.Save();
-                g.TranslateTransform(cx, cy);
-                g.RotateTransform(rot * (1f + t * 0.8f));
+            using (var outer = new SolidBrush(Color.FromArgb(200, 50, 150, 255)))
+                g.FillEllipse(outer, cx - R, cy - R, R * 2, R * 2);
 
-                Color col;
-                if (i == 0) col = Color.FromArgb(200, 60, 140, 255);
-                else if (i == 1) col = Color.FromArgb(230, 110, 190, 255);
-                else if (i == 2) col = Color.FromArgb(240, 180, 230, 255);
-                else col = Color.FromArgb(255, 240, 250, 255);
-
-                using (var pen = new Pen(col, Math.Max(1.5f, maxR * 0.12f * (1f - t * 0.6f))))
-                {
-                    g.DrawEllipse(pen, -rr, -rr * aspect, rr * 2, rr * 2 * aspect);
-                }
-                g.Restore(state);
-            }
-
-            // Яркое ядро
-            float coreR = maxR * 0.22f * pulse;
-            using (var coreGlow = new SolidBrush(Color.FromArgb(120, 200, 240, 255)))
-                g.FillEllipse(coreGlow, cx - coreR * 1.8f, cy - coreR * 1.8f, coreR * 3.6f, coreR * 3.6f);
-            using (var core = new SolidBrush(Color.FromArgb(255, 250, 255, 255)))
-                g.FillEllipse(core, cx - coreR, cy - coreR, coreR * 2, coreR * 2);
-
-            // Вращающиеся искры по краю (4 точки на орбите)
-            using (var sparkBrush = new SolidBrush(Color.FromArgb(230, 200, 240, 255)))
-            {
-                for (int k = 0; k < 4; k++)
-                {
-                    double a = rot + k * Math.PI / 2;
-                    float sx = cx + (float)(Math.Cos(a) * maxR * 0.95f);
-                    float sy = cy + (float)(Math.Sin(a) * maxR * 0.5f);
-                    float sr = maxR * 0.07f;
-                    g.FillEllipse(sparkBrush, sx - sr, sy - sr, sr * 2, sr * 2);
-                }
-            }
-
-            // Тонкое кольцо-обод
-            using (var rimPen = new Pen(Color.FromArgb(140, 130, 200, 255), 1.5f))
-                g.DrawEllipse(rimPen, cx - maxR * pulse, cy - maxR * 0.55f * pulse,
-                              maxR * 2 * pulse, maxR * 1.1f * pulse);
+            using (var inner = new SolidBrush(Color.FromArgb(240, 180, 230, 255)))
+                g.FillEllipse(inner, cx - R * 0.6f, cy - R * 0.6f, R * 1.2f, R * 1.2f);
         }
 
         public void Dispose()
