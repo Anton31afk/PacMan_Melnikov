@@ -502,7 +502,7 @@ namespace PacMan_Melnikov
                             });
                         }
                     }
-                    else
+                    else 
                     {
                         _musicStuckTicks = 0;
                     }
