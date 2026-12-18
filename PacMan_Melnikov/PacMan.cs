@@ -319,7 +319,7 @@ namespace PacMan_Melnikov
     }
 
     // ============================================================
-    // SOUND MANAGER — финальная версия
+    // SOUND MANAGER — громкость через waveOutSetVolume (без перезапуска)
     // ============================================================
     public sealed class SoundManager : IDisposable
     {
@@ -336,6 +336,9 @@ namespace PacMan_Melnikov
             string lpstrReturnString,
             int uReturnLength,
             IntPtr hwndCallback);
+
+        [DllImport("winmm.dll")]
+        private static extern int waveOutSetVolume(IntPtr hwo, uint dwVolume);
 
         private const string MusicAlias = "pm_music";
         private const string SirenAlias = "pm_siren";
@@ -360,11 +363,14 @@ namespace PacMan_Melnikov
         private System.Threading.Timer _sirenWatchdog;
 
         private long _lastMusicPos = -1;
-        private int _musicStuckCount = 0;
+        private int _musicStuckTicks = 0;
+        private const int MusicStuckThreshold = 2;
 
         private DateTime _lastEat = DateTime.MinValue;
         private int _eatVoiceIndex = 0;
         private readonly object _eatLock = new object();
+
+        private double _currentMusicVolume = 0.6;
 
         public SoundManager()
         {
@@ -398,7 +404,6 @@ namespace PacMan_Melnikov
                 for (int i = 0; i < EatVoices; i++)
                     EnqueueOpen($"{EatAliasPrefix}{i}", eatPath);
 
-            SetMusicVolume(GameSettings.Instance.MusicVolume);
             StartMusicWatchdog();
             StartSirenWatchdog();
         }
@@ -458,9 +463,6 @@ namespace PacMan_Melnikov
             catch { return ""; }
         }
 
-        // ============================================================
-        // Watchdog музыки: перезапуск при окончании трека
-        // ============================================================
         private void StartMusicWatchdog()
         {
             if (_musicWatchdog != null) return;
@@ -473,42 +475,44 @@ namespace PacMan_Melnikov
                     string posStr = QueryStatus(MusicAlias, "position");
                     long.TryParse(posStr, out long pos);
 
-                    bool needsRestart = false;
-
                     if (mode != "playing")
                     {
-                        needsRestart = true;
-                    }
-                    else if (pos == _lastMusicPos)
-                    {
-                        _musicStuckCount++;
-                        if (_musicStuckCount >= 2) needsRestart = true;
-                    }
-                    else
-                    {
-                        _musicStuckCount = 0;
-                    }
-
-                    _lastMusicPos = pos;
-
-                    if (needsRestart)
-                    {
-                        _musicStuckCount = 0;
+                        _musicStuckTicks = 0;
+                        _lastMusicPos = pos;
                         _queue.Add(() =>
                         {
                             mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero);
                             mciSendStringSimple($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
                             mciSendStringSimple($"play {MusicAlias}", null, 0, IntPtr.Zero);
                         });
+                        return;
                     }
+
+                    if (pos == _lastMusicPos)
+                    {
+                        _musicStuckTicks++;
+                        if (_musicStuckTicks >= MusicStuckThreshold)
+                        {
+                            _musicStuckTicks = 0;
+                            _queue.Add(() =>
+                            {
+                                mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero);
+                                mciSendStringSimple($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
+                                mciSendStringSimple($"play {MusicAlias}", null, 0, IntPtr.Zero);
+                            });
+                        }
+                    }
+                    else
+                    {
+                        _musicStuckTicks = 0;
+                    }
+
+                    _lastMusicPos = pos;
                 }
                 catch { }
-            }, null, 250, 250);
+            }, null, 5500, 5500);
         }
 
-        // ============================================================
-        // Watchdog сирены
-        // ============================================================
         private void StartSirenWatchdog()
         {
             if (_sirenWatchdog != null) return;
@@ -528,21 +532,22 @@ namespace PacMan_Melnikov
                     }
                 }
                 catch { }
-            }, null, 250, 250);
+            }, null, 500, 500);
         }
 
-        // ---- Музыка ----
         public void StartMusic()
         {
             _musicShouldPlay = true;
             _lastMusicPos = -1;
-            _musicStuckCount = 0;
+            _musicStuckTicks = 0;
             _queue.Add(() =>
             {
                 if (!_musicLoaded) return;
                 mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero);
+                mciSendStringSimple($"setaudio {MusicAlias} volume to {(int)(_currentMusicVolume * 1000)}", null, 0, IntPtr.Zero);
                 mciSendStringSimple($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
                 mciSendStringSimple($"play {MusicAlias}", null, 0, IntPtr.Zero);
+                ApplySystemVolume();
             });
         }
 
@@ -552,7 +557,6 @@ namespace PacMan_Melnikov
             _queue.Add(() => mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero));
         }
 
-        // ---- Сирена ----
         public void StartSiren()
         {
             if (_sirenShouldPlay) return;
@@ -573,14 +577,25 @@ namespace PacMan_Melnikov
             _queue.Add(() => mciSendStringSimple($"stop {SirenAlias}", null, 0, IntPtr.Zero));
         }
 
-        // ---- Громкость ----
+        // Громкость через системный API — без перезапуска трека
         public void SetMusicVolume(double v)
         {
-            int vol = (int)Math.Round(Math.Max(0, Math.Min(1, v)) * 1000.0);
-            _queue.Add(() => mciSendStringSimple($"setaudio {MusicAlias} volume to {vol}", null, 0, IntPtr.Zero));
+            _currentMusicVolume = Math.Max(0, Math.Min(1, v));
+            ApplySystemVolume();
         }
 
-        // ---- Еда ----
+        private void ApplySystemVolume()
+        {
+            try
+            {
+                // 0..1000 -> 0..65535 для каждого канала
+                uint perChannel = (uint)Math.Round(_currentMusicVolume * 65535.0);
+                uint combined = (perChannel & 0xFFFF) | (perChannel << 16);
+                waveOutSetVolume(IntPtr.Zero, combined);
+            }
+            catch { }
+        }
+
         public void Eat()
         {
             var now = DateTime.Now;
@@ -1201,6 +1216,7 @@ namespace PacMan_Melnikov
         private double _lastTick;
         private bool _isRunning;
         private double _speedBoostTimeLeft = 0;
+        private double _portalTime = 0;
 
         public event Action<int> ScoreChanged;
         public event Action<int> LivesChanged;
@@ -1342,6 +1358,7 @@ namespace PacMan_Melnikov
             double now = Environment.TickCount / 1000.0;
             double dt = _lastTick == 0 ? 0.016 : Math.Min(0.05, now - _lastTick);
             _lastTick = now;
+            _portalTime += dt;
 
             if (_speedBoostTimeLeft > 0) _speedBoostTimeLeft -= dt;
 
@@ -1559,35 +1576,83 @@ namespace PacMan_Melnikov
             DrawPortals(g);
         }
 
-        private double _portalPulse = 0;
-
+        // ============================================================
+        // НОВЫЕ ПОРТАЛЫ — реалистичная червоточина
+        // ============================================================
         private void DrawPortals(Graphics g)
         {
             if (_maze == null) return;
             if (_maze.LeftPortal.r < 0 || _maze.RightPortal.r < 0) return;
 
-            _portalPulse += 0.15;
-            DrawPortal(g, _maze.LeftPortal);
-            DrawPortal(g, _maze.RightPortal);
+            DrawPortal(g, _maze.LeftPortal, flip: true);
+            DrawPortal(g, _maze.RightPortal, flip: false);
         }
 
-        private void DrawPortal(Graphics g, (int r, int c) portal)
+        private void DrawPortal(Graphics g, (int r, int c) portal, bool flip)
         {
             float cx = portal.c * Cell + Cell / 2f;
             float cy = portal.r * Cell + Cell / 2f;
-            float maxR = Cell * 0.6f;
+            float maxR = Cell * 0.78f;
 
-            float pulse = (float)(0.7 + Math.Sin(_portalPulse) * 0.3);
-            float R = maxR * pulse;
+            float pulse = (float)(0.85 + 0.15 * Math.Sin(_portalTime * 3.0));
+            float rot = (float)(_portalTime * 2.2) * (flip ? -1f : 1f);
 
-            using (var glow = new SolidBrush(Color.FromArgb(80, 100, 200, 255)))
-                g.FillEllipse(glow, cx - maxR, cy - maxR, maxR * 2, maxR * 2);
+            // Мягкое внешнее свечение (radial-ish, несколько слоёв)
+            for (int i = 3; i >= 1; i--)
+            {
+                float rr = maxR * (1.0f + i * 0.18f) * pulse;
+                int alpha = 30 - i * 6;
+                using var glow = new SolidBrush(Color.FromArgb(alpha, 80, 160, 255));
+                g.FillEllipse(glow, cx - rr, cy - rr, rr * 2, rr * 2);
+            }
 
-            using (var outer = new SolidBrush(Color.FromArgb(200, 50, 150, 255)))
-                g.FillEllipse(outer, cx - R, cy - R, R * 2, R * 2);
+            // Туннельная перспектива: 4 кольца от внешнего к внутреннему
+            for (int i = 0; i < 4; i++)
+            {
+                float t = i / 3f;
+                float rr = maxR * (1.0f - t * 0.72f) * pulse;
+                float aspect = 0.35f + 0.65f * (1f - t); // кольца сплющиваются к центру
+                var state = g.Save();
+                g.TranslateTransform(cx, cy);
+                g.RotateTransform(rot * (1f + t * 0.8f));
 
-            using (var inner = new SolidBrush(Color.FromArgb(240, 180, 230, 255)))
-                g.FillEllipse(inner, cx - R * 0.6f, cy - R * 0.6f, R * 1.2f, R * 1.2f);
+                Color col;
+                if (i == 0) col = Color.FromArgb(200, 60, 140, 255);
+                else if (i == 1) col = Color.FromArgb(230, 110, 190, 255);
+                else if (i == 2) col = Color.FromArgb(240, 180, 230, 255);
+                else col = Color.FromArgb(255, 240, 250, 255);
+
+                using (var pen = new Pen(col, Math.Max(1.5f, maxR * 0.12f * (1f - t * 0.6f))))
+                {
+                    g.DrawEllipse(pen, -rr, -rr * aspect, rr * 2, rr * 2 * aspect);
+                }
+                g.Restore(state);
+            }
+
+            // Яркое ядро
+            float coreR = maxR * 0.22f * pulse;
+            using (var coreGlow = new SolidBrush(Color.FromArgb(120, 200, 240, 255)))
+                g.FillEllipse(coreGlow, cx - coreR * 1.8f, cy - coreR * 1.8f, coreR * 3.6f, coreR * 3.6f);
+            using (var core = new SolidBrush(Color.FromArgb(255, 250, 255, 255)))
+                g.FillEllipse(core, cx - coreR, cy - coreR, coreR * 2, coreR * 2);
+
+            // Вращающиеся искры по краю (4 точки на орбите)
+            using (var sparkBrush = new SolidBrush(Color.FromArgb(230, 200, 240, 255)))
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    double a = rot + k * Math.PI / 2;
+                    float sx = cx + (float)(Math.Cos(a) * maxR * 0.95f);
+                    float sy = cy + (float)(Math.Sin(a) * maxR * 0.5f);
+                    float sr = maxR * 0.07f;
+                    g.FillEllipse(sparkBrush, sx - sr, sy - sr, sr * 2, sr * 2);
+                }
+            }
+
+            // Тонкое кольцо-обод
+            using (var rimPen = new Pen(Color.FromArgb(140, 130, 200, 255), 1.5f))
+                g.DrawEllipse(rimPen, cx - maxR * pulse, cy - maxR * 0.55f * pulse,
+                              maxR * 2 * pulse, maxR * 1.1f * pulse);
         }
 
         public void Dispose()
@@ -1605,11 +1670,11 @@ namespace PacMan_Melnikov
         private Panel _hud;
         private Panel _pauseOverlay;
         private Button _pauseResumeBtn, _pauseMenuBtn, _pauseExitBtn;
-        private const int HudW = 150;
         private Panel _canvas;
         private Label _scoreValue, _livesValue, _levelValue;
         private Panel _overlay;
         private Label _overlayTitle, _overlayHint;
+        private Panel _recordsPanel;
         private Label _recordsLabel;
         private Button _clearRecordsBtn;
         private StylishTrackBar _pacSpeed, _ghostSpeed, _volume;
@@ -1674,10 +1739,16 @@ namespace PacMan_Melnikov
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+
             if (_hud != null)
             {
-                _hud.Left = ClientSize.Width - _hud.Width - 20;
+                _hud.Left = ClientSize.Width - _hud.Width;
                 _hud.Top = (ClientSize.Height - _hud.Height) / 2;
+            }
+            if (_recordsPanel != null)
+            {
+                _recordsPanel.Left = 0;
+                _recordsPanel.Top = (ClientSize.Height - _recordsPanel.Height) / 2;
             }
         }
 
@@ -1708,12 +1779,12 @@ namespace PacMan_Melnikov
             _hud = new Panel
             {
                 Size = new Size(220, 320),
-                BackColor = Color.FromArgb(180, 0, 0, 0)
+                BackColor = Color.FromArgb(180, 0, 0, 0),
+                Visible = false
             };
             Controls.Add(_hud);
             _hud.BringToFront();
-            _hud.Visible = false;
-            _hud.Left = ClientSize.Width - _hud.Width - 20;
+            _hud.Left = ClientSize.Width - _hud.Width;
             _hud.Top = (ClientSize.Height - _hud.Height) / 2;
 
             int y = 16;
@@ -1871,25 +1942,33 @@ namespace PacMan_Melnikov
             y += 60;
             stack.Height = y;
 
+            _recordsPanel = new Panel
+            {
+                Size = new Size(280, 280),
+                BackColor = Color.FromArgb(180, 0, 0, 0),
+                Left = 0,
+                Top = (ClientSize.Height - 280) / 2
+            };
+            _overlay.Controls.Add(_recordsPanel);
+            _recordsPanel.BringToFront();
+
             _recordsLabel = new Label
             {
                 Text = BuildRecordsText(),
                 ForeColor = Color.Yellow,
                 Font = new Font("Segoe UI", 12),
                 AutoSize = false,
-                Size = new Size(300, 220),
-                Location = new Point(20, 20),
-                TextAlign = ContentAlignment.TopLeft,
-                BackColor = Color.FromArgb(180, 0, 0, 0)
+                Size = new Size(260, 200),
+                Location = new Point(10, 10),
+                TextAlign = ContentAlignment.TopLeft
             };
-            _overlay.Controls.Add(_recordsLabel);
-            _recordsLabel.BringToFront();
+            _recordsPanel.Controls.Add(_recordsLabel);
 
             _clearRecordsBtn = new Button
             {
                 Text = "Сбросить рекорды",
-                Size = new Size(220, 34),
-                Location = new Point(20, 250),
+                Size = new Size(240, 34),
+                Location = new Point(20, 230),
                 Font = new Font("Segoe UI", 10, FontStyle.Regular),
                 BackColor = Color.FromArgb(60, 60, 60),
                 ForeColor = Color.White,
@@ -1900,8 +1979,7 @@ namespace PacMan_Melnikov
                 Records.Clear();
                 _recordsLabel.Text = BuildRecordsText();
             };
-            _overlay.Controls.Add(_clearRecordsBtn);
-            _clearRecordsBtn.BringToFront();
+            _recordsPanel.Controls.Add(_clearRecordsBtn);
 
             _pauseOverlay = new Panel
             {
