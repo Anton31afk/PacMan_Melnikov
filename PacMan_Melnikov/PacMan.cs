@@ -9,14 +9,17 @@ using System.Windows.Forms;
 
 namespace PacMan_Melnikov
 {
+    /// <summary>Направление движения игрока или призрака.</summary>
     public enum Direction { None, Up, Down, Left, Right }
 
+    /// <summary>Хранилище рекордов: загрузка, добавление и очистка файла records.txt.</summary>
     public static class Records
     {
         private const int MaxRecords = 5;
         private static string FilePath =>
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "records.txt");
 
+        /// <summary>Загружает список рекордов из файла (отсортированный по убыванию).</summary>
         public static List<int> Load()
         {
             try
@@ -35,6 +38,7 @@ namespace PacMan_Melnikov
             catch { return new List<int>(); }
         }
 
+        /// <summary>Добавляет новый рекорд и сохраняет топ-5 в файл.</summary>
         public static void Add(int score)
         {
             if (score <= 0) return;
@@ -47,12 +51,14 @@ namespace PacMan_Melnikov
             catch { }
         }
 
+        /// <summary>Удаляет файл рекордов.</summary>
         public static void Clear()
         {
             try { if (File.Exists(FilePath)) File.Delete(FilePath); } catch { }
         }
     }
 
+    /// <summary>Глобальные настройки игры: скорости и громкость.</summary>
     public sealed class GameSettings
     {
         public static GameSettings Instance { get; } = new GameSettings();
@@ -61,11 +67,13 @@ namespace PacMan_Melnikov
         public double MusicVolume { get; set; } = 0.6;
     }
 
+    /// <summary>Загрузка уровней из папки Levels или генерация лабиринта по умолчанию.</summary>
     public static class Levels
     {
         private static string[][] _all;
         public static string[][] All => _all ?? (_all = LoadAll());
 
+        /// <summary>Читает файлы level1.txt..level5.txt и возвращает массив уровней.</summary>
         private static string[][] LoadAll()
         {
             var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Levels");
@@ -117,10 +125,12 @@ namespace PacMan_Melnikov
         }
     }
 
+    /// <summary>Генератор случайных лабиринтов (алгоритм "карвинга").</summary>
     public static class MazeGenerator
     {
         private static readonly Random _rng = new Random();
 
+        /// <summary>Генерирует лабиринт заданного размера с призраками, Пакманом и бонусами.</summary>
         public static string[] Generate(int rows = 21, int cols = 19, int seed = 0)
         {
             var rng = seed == 0 ? _rng : new Random(seed);
@@ -168,11 +178,13 @@ namespace PacMan_Melnikov
             return result;
         }
 
+        /// <summary>Ставит усиливающую таблетку в указанную клетку, если она свободна.</summary>
         private static void PlacePower(char[,] g, int r, int c)
         {
             if (g[r, c] == '.') g[r, c] = 'o';
         }
 
+        /// <summary>Случайно размещает несколько бонусов заданного типа.</summary>
         private static void PlaceRandomPickup(char[,] g, int rows, int cols, char symbol, Random rng, int count)
         {
             int tries = 0, placed = 0;
@@ -185,6 +197,7 @@ namespace PacMan_Melnikov
             }
         }
 
+        /// <summary>Рекурсивно прорубает проходы в лабиринте.</summary>
         private static void Carve(char[,] g, int r, int c, int rows, int cols, Random rng)
         {
             g[r, c] = '.';
@@ -206,6 +219,7 @@ namespace PacMan_Melnikov
         }
     }
 
+    /// <summary>Модель лабиринта: хранит сетку, пеллеты, призраков, порталы и стартовые позиции.</summary>
     public sealed class Maze
     {
         public int Rows { get; }
@@ -221,6 +235,7 @@ namespace PacMan_Melnikov
         public (int r, int c) LeftPortal { get; private set; } = (-1, -1);
         public (int r, int c) RightPortal { get; private set; } = (-1, -1);
 
+        /// <summary>Парсит строки уровня и заполняет все коллекции.</summary>
         public Maze(string[] rows)
         {
             Rows = rows.Length;
@@ -244,6 +259,7 @@ namespace PacMan_Melnikov
             FindPortals();
         }
 
+        /// <summary>Находит левый и правый порталы по краям лабиринта.</summary>
         private void FindPortals()
         {
             int midRow = Rows / 2;
@@ -262,6 +278,7 @@ namespace PacMan_Melnikov
                     if (IsWalkable(lr, c, false)) { RightPortal = (lr, c); break; }
         }
 
+        /// <summary>Гарантирует минимальное количество бонусов на уровне.</summary>
         private void EnsureExtraPickups()
         {
             var rng = new Random();
@@ -270,6 +287,7 @@ namespace PacMan_Melnikov
             while (Hearts.Count < 2) PlacePickup('.', Hearts, rng, 'H');
         }
 
+        /// <summary>Ставит бонус в случайную свободную клетку.</summary>
         private void PlacePickup(char need, List<(int r, int c)> list, Random rng, char symbol)
         {
             int tries = 0;
@@ -288,6 +306,7 @@ namespace PacMan_Melnikov
             }
         }
 
+        /// <summary>Проверяет, можно ли пройти в клетку (с учётом стен и дверей).</summary>
         public bool IsWalkable(int r, int c, bool isGhost)
         {
             if (c < 0 || c >= Cols)
@@ -305,8 +324,10 @@ namespace PacMan_Melnikov
             return true;
         }
 
+        /// <summary>Количество оставшихся пеллет (обычных + усиливающих).</summary>
         public int RemainingDots => Pellets.Count + PowerPellets.Count;
 
+        /// <summary>Удаляет пеллет/бонус с клетки и очищает её.</summary>
         public void RemovePellet(int r, int c)
         {
             Pellets.Remove((r, c));
@@ -319,7 +340,7 @@ namespace PacMan_Melnikov
     }
 
     // ============================================================
-    // SOUND MANAGER — громкость работает через перезапуск трека
+    // SOUND MANAGER — синхронное открытие и надёжный запуск музыки
     // ============================================================
     public sealed class SoundManager : IDisposable
     {
@@ -356,20 +377,20 @@ namespace PacMan_Melnikov
         private volatile bool _sirenLoaded;
         private volatile bool _sirenShouldPlay;
 
+        private string _musicPath;
+
         private System.Threading.Timer _musicWatchdog;
         private System.Threading.Timer _sirenWatchdog;
-
-        private long _lastMusicPos = -1;
-        private int _musicStuckTicks = 0;
-        private const int MusicStuckThreshold = 2;
 
         private DateTime _lastEat = DateTime.MinValue;
         private int _eatVoiceIndex = 0;
         private readonly object _eatLock = new object();
 
         private volatile int _currentMusicVolume = 600;
-        private volatile bool _volumeDirty = false;
 
+        private readonly object _musicLock = new object();
+
+        /// <summary>Конструктор: синхронно открывает музыку и запускает фоновый поток для остальных звуков.</summary>
         public SoundManager()
         {
             _worker = new System.Threading.Thread(WorkerLoop) { IsBackground = true, Name = "MciSoundWorker" };
@@ -390,7 +411,26 @@ namespace PacMan_Melnikov
                 return null;
             }
 
-            EnqueueOpen(MusicAlias, Resolve("PacMan-main-menu-song", "PacMan main menu song"), isMusic: true);
+            _musicPath = Resolve("PacMan-main-menu-song", "PacMan main menu song");
+
+            // Открываем музыку СИНХРОННО, чтобы к моменту StartMusic() она была готова
+            if (!string.IsNullOrEmpty(_musicPath))
+            {
+                int res = mciSendStringSimple($"open \"{_musicPath}\" type mpegvideo alias {MusicAlias}", null, 0, IntPtr.Zero);
+                if (res != 0)
+                    res = mciSendStringSimple($"open \"{_musicPath}\" alias {MusicAlias}", null, 0, IntPtr.Zero);
+                if (res == 0)
+                {
+                    _musicLoaded = true;
+                    mciSendStringSimple($"setaudio {MusicAlias} volume to {_currentMusicVolume}", null, 0, IntPtr.Zero);
+                }
+                else
+                {
+                    System.Diagnostics.Debug.WriteLine($"[Sound] Не удалось открыть музыку: {_musicPath}, код {res}");
+                }
+            }
+
+            // Остальные звуки открываем через очередь
             EnqueueOpen(SirenAlias, Resolve("PacMan-sirene", "PacMan sirene"), isSiren: true);
             EnqueueOpen(GhostAlias, Resolve("PacMan-eat-ghost", "PacMan eat ghost"));
             EnqueueOpen(WinAlias, Resolve("PacMan-score-or-end-game", "PacMan score or end game"));
@@ -402,11 +442,10 @@ namespace PacMan_Melnikov
                 for (int i = 0; i < EatVoices; i++)
                     EnqueueOpen($"{EatAliasPrefix}{i}", eatPath);
 
-            SetMusicVolume(GameSettings.Instance.MusicVolume);
             StartMusicWatchdog();
-            StartSirenWatchdog();
         }
 
+        /// <summary>Добавляет в очередь открытие звукового файла с заданным алиасом.</summary>
         private void EnqueueOpen(string alias, string path, bool isMusic = false, bool isSiren = false)
         {
             if (path == null)
@@ -425,13 +464,14 @@ namespace PacMan_Melnikov
                     if (isMusic)
                     {
                         _musicLoaded = true;
-                        ApplyMusicVolumeNow();
+                        mciSendStringSimple($"setaudio {MusicAlias} volume to {_currentMusicVolume}", null, 0, IntPtr.Zero);
                     }
                     if (isSiren) _sirenLoaded = true;
                 }
             });
         }
 
+        /// <summary>Фоновый цикл обработки очереди MCI-команд.</summary>
         private void WorkerLoop()
         {
             try
@@ -444,6 +484,7 @@ namespace PacMan_Melnikov
             catch { }
         }
 
+        /// <summary>Проигрывает звук один раз (stop → seek → play).</summary>
         private void PlayOnce(string alias)
         {
             _queue.Add(() =>
@@ -454,6 +495,7 @@ namespace PacMan_Melnikov
             });
         }
 
+        /// <summary>Запрашивает статус MCI-устройства (mode, position и т.п.).</summary>
         private string QueryStatus(string alias, string what)
         {
             try
@@ -466,26 +508,25 @@ namespace PacMan_Melnikov
             catch { return ""; }
         }
 
-        private void ApplyMusicVolumeNow()
+        // ---- УПРАВЛЕНИЕ МУЗЫКОЙ ----
+        /// <summary>Запускает музыку с зацикливанием (параметр repeat). Не открывает файл заново.</summary>
+        private void PlayMusicSync()
         {
-            int vol = _currentMusicVolume;
-            mciSendStringSimple($"setaudio {MusicAlias} volume to {vol}", null, 0, IntPtr.Zero);
-        }
-
-        // Перезапуск трека с новой громкостью
-        private void RestartMusicWithVolume()
-        {
-            _queue.Add(() =>
+            lock (_musicLock)
             {
                 if (!_musicLoaded) return;
-                mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero);
-                ApplyMusicVolumeNow();
+
+                string mode = QueryStatus(MusicAlias, "mode").ToLowerInvariant();
+                if (mode == "playing") return; // уже играет — не трогаем
+
+                mciSendStringSimple($"setaudio {MusicAlias} volume to {_currentMusicVolume}", null, 0, IntPtr.Zero);
                 mciSendStringSimple($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
-                mciSendStringSimple($"play {MusicAlias}", null, 0, IntPtr.Zero);
-                ApplyMusicVolumeNow();
-            });
+                // repeat — ключевой параметр для зацикливания
+                mciSendStringSimple($"play {MusicAlias} repeat", null, 0, IntPtr.Zero);
+            }
         }
 
+        /// <summary>Сторож музыки: каждые 1.5 сек проверяет, играет ли трек, и перезапускает при необходимости.</summary>
         private void StartMusicWatchdog()
         {
             if (_musicWatchdog != null) return;
@@ -495,95 +536,32 @@ namespace PacMan_Melnikov
                 try
                 {
                     string mode = QueryStatus(MusicAlias, "mode").ToLowerInvariant();
-                    string posStr = QueryStatus(MusicAlias, "position");
-                    long.TryParse(posStr, out long pos);
-
                     if (mode != "playing")
                     {
-                        _musicStuckTicks = 0;
-                        _lastMusicPos = pos;
-                        _queue.Add(() =>
-                        {
-                            mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero);
-                            ApplyMusicVolumeNow();
-                            mciSendStringSimple($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
-                            mciSendStringSimple($"play {MusicAlias}", null, 0, IntPtr.Zero);
-                            ApplyMusicVolumeNow();
-                        });
-                        return;
-                    }
-
-                    if (pos == _lastMusicPos)
-                    {
-                        _musicStuckTicks++;
-                        if (_musicStuckTicks >= MusicStuckThreshold)
-                        {
-                            _musicStuckTicks = 0;
-                            _queue.Add(() =>
-                            {
-                                mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero);
-                                ApplyMusicVolumeNow();
-                                mciSendStringSimple($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
-                                mciSendStringSimple($"play {MusicAlias}", null, 0, IntPtr.Zero);
-                                ApplyMusicVolumeNow();
-                            });
-                        }
-                    }
-                    else
-                    {
-                        _musicStuckTicks = 0;
-                    }
-
-                    _lastMusicPos = pos;
-                }
-                catch { }
-            }, null, 5500, 5500);
-        }
-
-        private void StartSirenWatchdog()
-        {
-            if (_sirenWatchdog != null) return;
-            _sirenWatchdog = new System.Threading.Timer(_ =>
-            {
-                if (!_sirenShouldPlay || !_sirenLoaded) return;
-                try
-                {
-                    string mode = QueryStatus(SirenAlias, "mode").ToLowerInvariant();
-                    if (mode != "playing")
-                    {
-                        _queue.Add(() =>
-                        {
-                            mciSendStringSimple($"seek {SirenAlias} to start", null, 0, IntPtr.Zero);
-                            mciSendStringSimple($"play {SirenAlias}", null, 0, IntPtr.Zero);
-                        });
+                        PlayMusicSync();
                     }
                 }
                 catch { }
-            }, null, 500, 500);
+            }, null, 1500, 1500);
         }
-
+        /// <summary>Запускает музыку. Если файл ещё не открыт — открывает и запускает.</summary>
         public void StartMusic()
         {
             _musicShouldPlay = true;
-            _lastMusicPos = -1;
-            _musicStuckTicks = 0;
-            _queue.Add(() =>
-            {
-                if (!_musicLoaded) return;
-                mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero);
-                ApplyMusicVolumeNow();
-                mciSendStringSimple($"seek {MusicAlias} to start", null, 0, IntPtr.Zero);
-                mciSendStringSimple($"play {MusicAlias}", null, 0, IntPtr.Zero);
-                ApplyMusicVolumeNow();
-            });
+            PlayMusicSync();
         }
 
+        /// <summary>Останавливает музыку.</summary>
         public void StopMusic()
         {
             _musicShouldPlay = false;
-            _queue.Add(() => mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero));
+            lock (_musicLock)
+            {
+                mciSendStringSimple($"stop {MusicAlias}", null, 0, IntPtr.Zero);
+            }
         }
 
+        /// <summary>Включает сирену погони.</summary>
         public void StartSiren()
         {
             if (_sirenShouldPlay) return;
@@ -597,6 +575,7 @@ namespace PacMan_Melnikov
             });
         }
 
+        /// <summary>Выключает сирену.</summary>
         public void StopSiren()
         {
             if (!_sirenShouldPlay) return;
@@ -604,22 +583,24 @@ namespace PacMan_Melnikov
             _queue.Add(() => mciSendStringSimple($"stop {SirenAlias}", null, 0, IntPtr.Zero));
         }
 
+        /// <summary>Меняет громкость музыки (0..1). Применяется мгновенно через setaudio.</summary>
         public void SetMusicVolume(double v)
         {
             int newVol = (int)Math.Round(Math.Max(0, Math.Min(1, v)) * 1000.0);
-            if (newVol == _currentMusicVolume && !_volumeDirty)
-            {
-                _currentMusicVolume = newVol;
-                return;
-            }
+            if (newVol == _currentMusicVolume) return;
+
             _currentMusicVolume = newVol;
-            _volumeDirty = true;
-            if (_musicShouldPlay && _musicLoaded)
-                RestartMusicWithVolume();
-            else
-                _queue.Add(() => { ApplyMusicVolumeNow(); _volumeDirty = false; });
+
+            if (_musicLoaded)
+            {
+                lock (_musicLock)
+                {
+                    mciSendStringSimple($"setaudio {MusicAlias} volume to {_currentMusicVolume}", null, 0, IntPtr.Zero);
+                }
+            }
         }
 
+        /// <summary>Звук поедания пеллета (не чаще раза в 15 мс).</summary>
         public void Eat()
         {
             var now = DateTime.Now;
@@ -647,6 +628,7 @@ namespace PacMan_Melnikov
         public void Lose() => PlayOnce(LoseAlias);
         public void Death() => PlayOnce(DeathAlias);
 
+        /// <summary>Освобождает все MCI-ресурсы и останавливает потоки.</summary>
         public void Dispose()
         {
             _musicShouldPlay = false;
@@ -681,6 +663,7 @@ namespace PacMan_Melnikov
         }
     }
 
+    /// <summary>Кастомный слайдер с градиентной полосой и жёлтым бегунком.</summary>
     public class StylishTrackBar : TrackBar
     {
         public Color TrackColor { get; set; } = Color.FromArgb(40, 40, 60);
@@ -721,6 +704,7 @@ namespace PacMan_Melnikov
         private int TrackX => Pad;
         private int TrackW => Width - Pad * 2;
 
+        /// <summary>Переводит координату X мыши в значение слайдера.</summary>
         private int ValueFromX(int x)
         {
             double ratio = (double)(x - TrackX) / Math.Max(1, TrackW);
@@ -759,6 +743,7 @@ namespace PacMan_Melnikov
             base.OnKeyDown(e);
         }
 
+        /// <summary>Отрисовка слайдера: трек, заполнение, бегунок и деления.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -800,6 +785,7 @@ namespace PacMan_Melnikov
             }
         }
 
+        /// <summary>Строит скруглённый прямоугольник для отрисовки полосы.</summary>
         private static GraphicsPath RoundedRect(float x, float y, float w, float h, float r)
         {
             var path = new GraphicsPath();
@@ -813,6 +799,7 @@ namespace PacMan_Melnikov
         }
     }
 
+    /// <summary>Игрок Пакман: позиция, направление, отрисовка.</summary>
     public sealed class PacMan
     {
         public double X { get; set; }
@@ -822,6 +809,7 @@ namespace PacMan_Melnikov
         public Direction Facing { get; set; } = Direction.Left;
         private double _phase;
 
+        /// <summary>Сбрасывает позицию и направление игрока.</summary>
         public void Reset(double x, double y)
         {
             X = x; Y = y;
@@ -831,6 +819,7 @@ namespace PacMan_Melnikov
             _phase = 0;
         }
 
+        /// <summary>Пытается повернуть в желаемом направлении, если клетка впереди свободна.</summary>
         public void TryTurn(Maze maze)
         {
             if (DesiredDir == Direction.None) return;
@@ -847,6 +836,7 @@ namespace PacMan_Melnikov
             }
         }
 
+        /// <summary>Передвигает Пакмана за dt с заданной скоростью, учитывая стены и порталы.</summary>
         public void Move(Maze maze, double speed, double dt)
         {
             if (CurrentDir == Direction.None && DesiredDir == Direction.None) return;
@@ -894,6 +884,7 @@ namespace PacMan_Melnikov
             }
         }
 
+        /// <summary>Рисует Пакмана в виде жёлтого круга с ртом, открытым в сторону движения.</summary>
         public void Draw(Graphics g, float cell)
         {
             _phase += 0.25;
@@ -925,6 +916,7 @@ namespace PacMan_Melnikov
             }
         }
 
+        /// <summary>Вектор смещения (dr, dc) для заданного направления.</summary>
         public static (int dr, int dc) DirVec(Direction d)
         {
             switch (d)
@@ -938,12 +930,15 @@ namespace PacMan_Melnikov
         }
     }
 
+    /// <summary>Типы призраков: преследователь, засадник, бродяга.</summary>
     public enum GhostType { Chaser, Ambusher, Wanderer }
 
+    /// <summary>Искусственный интеллект призраков: выбор направления на перекрёстках.</summary>
     public static class GhostAI
     {
         private static readonly Random _rng = new();
 
+        /// <summary>Выбирает направление для призрака в зависимости от его типа и позиции Пакмана.</summary>
         public static Direction Choose(GhostType type, Maze maze, int r, int c, Direction cur, (int r, int c) pac)
         {
             var opts = new List<(Direction d, int dr, int dc)>();
@@ -972,6 +967,7 @@ namespace PacMan_Melnikov
             }
         }
 
+        /// <summary>Возвращает направление, ведущее к клетке (tr, tc) по манхэттенскому расстоянию.</summary>
         private static Direction Closest(List<(Direction d, int dr, int dc)> opts, int tr, int tc, int r, int c)
         {
             double best = double.MaxValue; Direction pick = opts[0].d;
@@ -983,6 +979,7 @@ namespace PacMan_Melnikov
             return pick;
         }
 
+        /// <summary>Противоположное направление.</summary>
         public static Direction Opp(Direction d) => d switch
         {
             Direction.Up => Direction.Down,
@@ -993,6 +990,7 @@ namespace PacMan_Melnikov
         };
     }
 
+    /// <summary>Призрак: позиция, состояние испуга/съеденности, отрисовка.</summary>
     public sealed class Ghost
     {
         public double X { get; set; }
@@ -1004,6 +1002,7 @@ namespace PacMan_Melnikov
         public bool Eaten { get; set; }
         public Color NormalColor { get; set; }
 
+        /// <summary>Сбрасывает призрака в начальную позицию.</summary>
         public void Reset(double x, double y)
         {
             X = x; Y = y;
@@ -1013,6 +1012,7 @@ namespace PacMan_Melnikov
             FrightenedTimeLeft = 0;
         }
 
+        /// <summary>Передвигает призрака за dt; если съеден — возвращает на базу по BFS-пути.</summary>
         public void Move(Maze maze, double speed, double dt, (int r, int c) pacCell)
         {
             if (Eaten)
@@ -1111,6 +1111,7 @@ namespace PacMan_Melnikov
             }
         }
 
+        /// <summary>BFS-поиск первого шага на пути к цели (для съеденного призрака).</summary>
         private static Direction FindPathDirection(Maze maze, int sr, int sc, int tr, int tc, Direction fallback)
         {
             if (sr == tr && sc == tc) return Direction.None;
@@ -1146,6 +1147,7 @@ namespace PacMan_Melnikov
             return fallback;
         }
 
+        /// <summary>Рисует призрака (обычного, испуганного или только глаза).</summary>
         public void Draw(Graphics g, float cell)
         {
             float cx = (float)(X * cell + cell / 2);
@@ -1218,6 +1220,7 @@ namespace PacMan_Melnikov
         }
     }
 
+    /// <summary>Игровой движок: логика уровня, обновление, отрисовка, звук.</summary>
     public sealed class GameEngine : IDisposable
     {
         public bool IsPaused { get; set; } = false;
@@ -1251,6 +1254,7 @@ namespace PacMan_Melnikov
 
         public bool IsRunning => _isRunning;
 
+        /// <summary>Устанавливает желаемое направление Пакмана (с мгновенным поворотом, если возможно).</summary>
         public void SetDirection(Direction d)
         {
             if (_pac == null || _maze == null) return;
@@ -1267,6 +1271,7 @@ namespace PacMan_Melnikov
             }
         }
 
+        /// <summary>Останавливает Пакмана (при отпускании клавиш).</summary>
         public void StopPac()
         {
             if (_pac == null) return;
@@ -1276,6 +1281,7 @@ namespace PacMan_Melnikov
             _pac.DesiredDir = Direction.None;
         }
 
+        /// <summary>Начинает новую игру: сбрасывает счёт, жизни и загружает первый уровень.</summary>
         public void Start()
         {
             _score = 0; _lives = 3; _levelIndex = 0;
@@ -1289,18 +1295,21 @@ namespace PacMan_Melnikov
             GameStarted?.Invoke();
         }
 
+        /// <summary>Ставит игру на паузу и выключает сирену.</summary>
         public void Pause()
         {
             IsPaused = true;
             Sound.StopSiren();
         }
 
+        /// <summary>Снимает паузу.</summary>
         public void Resume()
         {
             IsPaused = false;
             _lastTick = Environment.TickCount / 1000.0;
         }
 
+        /// <summary>Останавливает игру (возврат в меню).</summary>
         public void StopGame()
         {
             _isRunning = false;
@@ -1308,6 +1317,7 @@ namespace PacMan_Melnikov
             Sound.StopSiren();
         }
 
+        /// <summary>Строит кэшированное изображение лабиринта (стены, двери).</summary>
         private void BuildMazeBitmap()
         {
             _mazeBitmap?.Dispose();
@@ -1340,6 +1350,7 @@ namespace PacMan_Melnikov
                 }
         }
 
+        /// <summary>Загружает уровень по индексу, создаёт Пакмана и призраков.</summary>
         private void LoadLevel(int idx)
         {
             _ghosts.Clear();
@@ -1373,6 +1384,7 @@ namespace PacMan_Melnikov
             BuildMazeBitmap();
         }
 
+        /// <summary>Основной тик игры: движение, сбор пеллет, столкновения, смена уровня.</summary>
         public void Tick()
         {
             if (!_isRunning || IsPaused) return;
@@ -1533,6 +1545,7 @@ namespace PacMan_Melnikov
             RepaintRequested?.Invoke();
         }
 
+        /// <summary>Завершает игру и вызывает событие GameOver.</summary>
         private void EndGame()
         {
             _isRunning = false;
@@ -1540,6 +1553,7 @@ namespace PacMan_Melnikov
             GameOver?.Invoke(_score);
         }
 
+        /// <summary>Полная отрисовка игрового мира: лабиринт, пеллеты, бонусы, призраки, Пакман, порталы.</summary>
         public void Draw(Graphics g)
         {
             if (_maze == null) return;
@@ -1600,6 +1614,7 @@ namespace PacMan_Melnikov
 
         private double _portalPulse = 0;
 
+        /// <summary>Рисует оба портала (левый и правый), если они есть.</summary>
         private void DrawPortals(Graphics g)
         {
             if (_maze == null) return;
@@ -1610,25 +1625,81 @@ namespace PacMan_Melnikov
             DrawPortal(g, _maze.RightPortal);
         }
 
+        /// <summary>Реалистичный портал: свечение, тёмный провал, вращающиеся дуги, ядро и пыль.</summary>
         private void DrawPortal(Graphics g, (int r, int c) portal)
         {
             float cx = portal.c * Cell + Cell / 2f;
             float cy = portal.r * Cell + Cell / 2f;
-            float maxR = Cell * 0.6f;
+            float maxR = Cell * 0.65f;
 
-            float pulse = (float)(0.7 + Math.Sin(_portalPulse) * 0.3);
+            float pulse = (float)(0.85 + Math.Sin(_portalPulse) * 0.15);
             float R = maxR * pulse;
 
-            using (var glow = new SolidBrush(Color.FromArgb(80, 100, 200, 255)))
-                g.FillEllipse(glow, cx - maxR, cy - maxR, maxR * 2, maxR * 2);
+            // Внешнее свечение
+            using (var glowPath = new GraphicsPath())
+            {
+                glowPath.AddEllipse(cx - maxR * 1.4f, cy - maxR * 1.4f, maxR * 2.8f, maxR * 2.8f);
+                using (var pg = new PathGradientBrush(glowPath))
+                {
+                    pg.CenterColor = Color.FromArgb(100, 80, 160, 255);
+                    pg.SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) };
+                    g.FillPath(pg, glowPath);
+                }
+            }
 
-            using (var outer = new SolidBrush(Color.FromArgb(200, 50, 150, 255)))
-                g.FillEllipse(outer, cx - R, cy - R, R * 2, R * 2);
+            // Тёмный "провал" портала
+            using (var holePath = new GraphicsPath())
+            {
+                holePath.AddEllipse(cx - R, cy - R, R * 2, R * 2);
+                using (var pg = new PathGradientBrush(holePath))
+                {
+                    pg.CenterColor = Color.FromArgb(255, 5, 5, 30);
+                    pg.SurroundColors = new[] { Color.FromArgb(255, 40, 90, 220) };
+                    g.FillPath(pg, holePath);
+                }
+            }
 
-            using (var inner = new SolidBrush(Color.FromArgb(240, 180, 230, 255)))
-                g.FillEllipse(inner, cx - R * 0.6f, cy - R * 0.6f, R * 1.2f, R * 1.2f);
+            // Вращающиеся спиральные дуги
+            int rings = 5;
+            for (int i = 0; i < rings; i++)
+            {
+                float t = i / (float)(rings - 1);
+                float ringR = R * (0.25f + 0.75f * t);
+                float startAngle = (float)(_portalPulse * 40f * (i % 2 == 0 ? 1 : -1) + i * 45f);
+
+                using (var pen = new Pen(Color.FromArgb((int)(220 * (1 - t * 0.6)), 120, 200, 255), 2.2f - t * 1.2f))
+                {
+                    pen.StartCap = LineCap.Round;
+                    pen.EndCap = LineCap.Round;
+                    g.DrawArc(pen, cx - ringR, cy - ringR, ringR * 2, ringR * 2, startAngle, 120 + i * 20);
+                }
+            }
+
+            // Яркое ядро
+            using (var corePath = new GraphicsPath())
+            {
+                corePath.AddEllipse(cx - R * 0.35f, cy - R * 0.35f, R * 0.7f, R * 0.7f);
+                using (var pg = new PathGradientBrush(corePath))
+                {
+                    pg.CenterColor = Color.FromArgb(255, 255, 255, 255);
+                    pg.SurroundColors = new[] { Color.FromArgb(180, 120, 200, 255) };
+                    g.FillPath(pg, corePath);
+                }
+            }
+
+            // "Пыль" вокруг портала
+            for (int i = 0; i < 6; i++)
+            {
+                double ang = _portalPulse * 0.8 + i * Math.PI / 3;
+                float dist = R * (0.8f + 0.25f * (float)Math.Sin(_portalPulse * 2 + i));
+                float px = cx + (float)Math.Cos(ang) * dist;
+                float py = cy + (float)Math.Sin(ang) * dist;
+                using var dust = new SolidBrush(Color.FromArgb(150, 180, 230, 255));
+                g.FillEllipse(dust, px - 1.5f, py - 1.5f, 3, 3);
+            }
         }
 
+        /// <summary>Освобождает bitmap лабиринта и звуковые ресурсы.</summary>
         public void Dispose()
         {
             _mazeBitmap?.Dispose();
@@ -1636,6 +1707,7 @@ namespace PacMan_Melnikov
         }
     }
 
+    /// <summary>Главная форма приложения: UI, меню, пауза, обработка клавиш, таймер игры.</summary>
     public class GameForm : Form
     {
         private readonly HashSet<Keys> _heldKeys = new HashSet<Keys>();
@@ -1656,8 +1728,10 @@ namespace PacMan_Melnikov
         private System.Windows.Forms.Timer _timer;
         private GameEngine _engine;
 
-        private const double GameVolumeFactor = 0.25;
+        // В игре звук в 2 раза тише
+        private const double GameVolumeFactor = 0.5;
 
+        /// <summary>Панель с двойной буферизацией для плавной отрисовки.</summary>
         public class BufferedPanel : Panel
         {
             public BufferedPanel()
@@ -1667,6 +1741,7 @@ namespace PacMan_Melnikov
             }
         }
 
+        /// <summary>Конструктор формы: строит UI, создаёт движок, подключает события и запускает музыку.</summary>
         public GameForm()
         {
             Text = "Pac-Man";
@@ -1706,6 +1781,7 @@ namespace PacMan_Melnikov
             _timer.Tick += (s, e) => _engine.Tick();
             _timer.Start();
 
+            // Музыка уже открыта синхронно в SoundManager — просто запускаем
             _engine.Sound.SetMusicVolume(GameSettings.Instance.MusicVolume);
             _engine.Sound.StartMusic();
         }
@@ -1733,6 +1809,7 @@ namespace PacMan_Melnikov
             base.OnFormClosing(e);
         }
 
+        /// <summary>Формирует текст таблицы рекордов для левой панели.</summary>
         private string BuildRecordsText()
         {
             var list = Records.Load();
@@ -1745,6 +1822,7 @@ namespace PacMan_Melnikov
             return sb.ToString();
         }
 
+        /// <summary>Создаёт все элементы интерфейса: канвас, HUD, меню, паузу, панель рекордов.</summary>
         private void BuildUi()
         {
             _canvas = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Color.Black };
@@ -2043,6 +2121,7 @@ namespace PacMan_Melnikov
             pauseStack.Height = py;
         }
 
+        /// <summary>Создаёт жёлтую подпись HUD.</summary>
         private Label MakeLabel(string t, int x, int y) => new Label
         {
             Text = t,
@@ -2054,6 +2133,7 @@ namespace PacMan_Melnikov
             AutoSize = false
         };
 
+        /// <summary>Создаёт белое значение HUD крупным шрифтом.</summary>
         private Label MakeValue(string t, int x, int y) => new Label
         {
             Text = t,
@@ -2065,6 +2145,7 @@ namespace PacMan_Melnikov
             AutoSize = false
         };
 
+        /// <summary>Добавляет подпись и слайдер в указанный контейнер.</summary>
         private int AddSlider(Control parent, string label, int min, int max, int val, int x, int y, out StylishTrackBar tb)
         {
             parent.Controls.Add(new Label
@@ -2091,6 +2172,7 @@ namespace PacMan_Melnikov
             return y + 46;
         }
 
+        /// <summary>Применяет настройки со слайдеров к движку и звуку.</summary>
         private void ApplySettings()
         {
             GameSettings.Instance.PacSpeed = _pacSpeed.Value;
@@ -2104,6 +2186,7 @@ namespace PacMan_Melnikov
 
         private void StartClick(object sender, EventArgs e) => StartGame();
 
+        /// <summary>Переключает паузу: ставит/снимает игру и показывает/скрывает оверлей паузы.</summary>
         private void TogglePause()
         {
             if (_engine == null || !_engine.IsRunning) return;
@@ -2128,6 +2211,7 @@ namespace PacMan_Melnikov
             Focus();
         }
 
+        /// <summary>Возвращает игру в главное меню и восстанавливает громкость меню.</summary>
         private void ReturnToMenu()
         {
             if (_engine == null) return;
@@ -2159,6 +2243,7 @@ namespace PacMan_Melnikov
             Focus();
         }
 
+        /// <summary>Запускает новую игру: скрывает меню, применяет настройки, запускает движок и музыку.</summary>
         private void StartGame()
         {
             ApplySettings();
@@ -2169,6 +2254,7 @@ namespace PacMan_Melnikov
             _overlay.Visible = false;
             _pauseOverlay.Visible = false;
 
+            // В игре звук в 2 раза тише
             _engine.Sound.SetMusicVolume(GameSettings.Instance.MusicVolume * GameVolumeFactor);
             _engine.Sound.StartMusic();
 
@@ -2183,6 +2269,7 @@ namespace PacMan_Melnikov
             Focus();
         }
 
+        /// <summary>Обработчик проигрыша: показывает экран «Игра окончена» и сохраняет рекорд.</summary>
         private void OnGameOver(int score)
         {
             _hud.Visible = true;
@@ -2199,6 +2286,7 @@ namespace PacMan_Melnikov
             if (_recordsLabel != null) _recordsLabel.Text = BuildRecordsText();
         }
 
+        /// <summary>Обработчик победы: показывает экран «Победа!» и сохраняет рекорд.</summary>
         private void OnGameWon(int score)
         {
             _hud.Visible = true;
@@ -2215,6 +2303,7 @@ namespace PacMan_Melnikov
             if (_recordsLabel != null) _recordsLabel.Text = BuildRecordsText();
         }
 
+        /// <summary>Отрисовка канваса: масштабирует мир и вызывает GameEngine.Draw.</summary>
         private void Canvas_Paint(object sender, PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -2248,6 +2337,7 @@ namespace PacMan_Melnikov
             g.ResetTransform();
         }
 
+        /// <summary>Переводит нажатую клавишу в направление движения.</summary>
         private static Direction KeyToDir(Keys k)
         {
             switch (k)
@@ -2260,6 +2350,7 @@ namespace PacMan_Melnikov
             }
         }
 
+        /// <summary>Обработка нажатия клавиш: Esc — пауза, стрелки/WASD — движение.</summary>
         private void GameForm_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Escape)
@@ -2282,6 +2373,7 @@ namespace PacMan_Melnikov
             _engine.SetDirection(d);
         }
 
+        /// <summary>Обработка отпускания клавиш: останавливает Пакмана или продолжает движение по другой зажатой клавише.</summary>
         private void GameForm_KeyUp(object sender, KeyEventArgs e)
         {
             if (_engine == null) return;
